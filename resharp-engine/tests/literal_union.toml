@@ -1,51 +1,51 @@
 description = '''
-literal alternation, prefix, and dotstar tests, cross-validated against the regex crate.
+literal union, prefix, and dotstar tests, cross-validated against the regex crate.
 '''
 
 [[test]]
-name = "literal_alt_with_suffix_digits"
+name = "literal_union_with_suffix_digits"
 pattern = '(cat|dog)\d+'
 input = "cat123 dog45 cat bird99"
 vs_regex = true
 
 [[test]]
-name = "literal_alt_with_suffix_no_match"
+name = "literal_union_with_suffix_no_match"
 pattern = '(cat|dog)\d+'
 input = "cat! dog? catdog"
 vs_regex = true
 
 [[test]]
-name = "literal_alt_with_suffix_at_end"
+name = "literal_union_with_suffix_at_end"
 pattern = '(foo|bar)\d{1,3}'
 input = "foo99"
 vs_regex = true
 
 [[test]]
-name = "literal_alt_with_suffix_zero_width"
+name = "literal_union_with_suffix_zero_width"
 pattern = '(cat|dog)[a-z]{0,3}'
 input = "cat dog123 catfish dogs"
 vs_regex = true
 
 [[test]]
-name = "literal_alt_factored_with_suffix"
+name = "literal_union_factored_with_suffix"
 pattern = '(bar|baz)\d+'
 input = "bar99 baz1 ba! bar"
 vs_regex = true
 
 [[test]]
-name = "literal_alt_single"
+name = "literal_union_single"
 pattern = 'hello|world'
 input = "hello world"
 vs_regex = true
 
 [[test]]
-name = "literal_alt_at_boundaries"
+name = "literal_union_at_boundaries"
 pattern = 'cat|dog'
 input = "catdog"
 vs_regex = true
 
 [[test]]
-name = "literal_alt_repeated_input"
+name = "literal_union_repeated_input"
 pattern = 'Sherlock|Holmes|Watson'
 input = "Sherlock Holmes and Watson met Sherlock"
 vs_regex = true
@@ -123,7 +123,7 @@ input = "........................................ABCDEFGHIJKLMNOPQ..............
 matches = [[40, 57]]
 
 [[test]]
-name = "unicode_alt_ellipsis"
+name = "unicode_union_ellipsis"
 pattern = 'alt-1|alt-2|…'
 input = "…"
 matches = [[0, 3]]
@@ -141,61 +141,61 @@ input = "0000-0-0 0000-0-0"
 matches = [[0, 8], [9, 17]]
 
 [[test]]
-name = "alt_interior_span"
+name = "union_interior_span"
 pattern = 'x|span|p|a'
 input = "span"
 matches = [[0, 4]]
 
 [[test]]
-name = "alt_interior_abcd"
+name = "union_interior_abcd"
 pattern = 'x|abcd|b|c'
 input = "abcd"
 matches = [[0, 4]]
 
 [[test]]
-name = "alt_interior_spanpa"
+name = "union_interior_spanpa"
 pattern = 'x|span|p|a'
 input = "spanpa"
 matches = [[0, 4], [4, 5], [5, 6]]
 
 [[test]]
-name = "alt_interior_long_span"
+name = "union_interior_long_span"
 pattern = 'input|textarea|div|span|p|a'
 input = "span"
 matches = [[0, 4]]
 
 [[test]]
-name = "alt_a_aa"
+name = "union_a_aa"
 pattern = 'a|aa'
 input = "aa"
 matches = [[0, 2]]
 
 [[test]]
-name = "alt_foo_bar"
+name = "union_foo_bar"
 pattern = 'foo|bar'
 input = "xfooybar"
 matches = [[1, 4], [5, 8]]
 
 [[test]]
-name = "literal_alt_is_match"
+name = "literal_union_is_match"
 pattern = 'cat|dog|bird'
 input = "I have a dog"
 matches = [[9, 12]]
 
 [[test]]
-name = "literal_alt_no_match"
+name = "literal_union_no_match"
 pattern = 'cat|dog|bird'
 input = "I have a fish"
 matches = []
 
 [[test]]
-name = "literal_alt_suffix_is_match"
+name = "literal_union_suffix_is_match"
 pattern = '(cat|dog)\d+'
 input = "cat123"
 matches = [[0, 6]]
 
 [[test]]
-name = "literal_alt_suffix_no_match"
+name = "literal_union_suffix_no_match"
 pattern = '(cat|dog)\d+'
 input = "cat!"
 matches = []

@@ -15,7 +15,7 @@ input = "xAbCx"
 matches = [[1, 4]]
 
 [[test]]
-name = "ci_alternation"
+name = "ci_union"
 pattern = "(?i)(foo|bar)"
 input = "FOO and Bar"
 matches = [[0, 3], [8, 11]]
@@ -70,19 +70,19 @@ input = "bBb"
 matches = [[0, 3], [3, 3]]
 
 [[test]]
-name = "ci_alternation_flag_prefix_left"
+name = "ci_union_flag_prefix_left"
 pattern = "(?i)min|max"
 input = "MIN"
 matches = [[0, 3]]
 
 [[test]]
-name = "ci_alternation_flag_prefix_right"
+name = "ci_union_flag_prefix_right"
 pattern = "(?i)min|max"
 input = "MAX"
 matches = [[0, 3]]
 
 [[test]]
-name = "ci_alternation_flag_prefix_both"
+name = "ci_union_flag_prefix_both"
 pattern = "(?i)min|max"
 input = "MIN MAX"
 matches = [[0, 3], [4, 7]]
@@ -189,19 +189,19 @@ matches = [[0, 5]]
 
 
 [[test]]
-name = "quantified_alt"
+name = "quantified_union"
 pattern = "(a|bc){2,3}"
 input = "abca"
 matches = [[0, 4]]
 
 [[test]]
-name = "quantified_alt_mixed_lengths"
+name = "quantified_union_mixed_lengths"
 pattern = "(x|yy|zzz){2}"
 input = "xzzz"
 matches = [[0, 4]]
 
 [[test]]
-name = "quantified_alt_exact"
+name = "quantified_union_exact"
 pattern = "(ab|cd){3}"
 input = "abcdab"
 matches = [[0, 6]]
@@ -239,13 +239,13 @@ matches = []
 
 
 [[test]]
-name = "alt_longest_first"
+name = "union_longest_first"
 pattern = "abcd|abc"
 input = "abcd"
 matches = [[0, 4]]
 
 [[test]]
-name = "alt_fallback_shorter"
+name = "union_fallback_shorter"
 pattern = "abcd|abc"
 input = "abcx"
 matches = [[0, 3]]
@@ -258,7 +258,7 @@ input = "aaabbb"
 matches = [[0, 6]]
 
 [[test]]
-name = "alt_common_prefix_branch"
+name = "union_common_prefix_branch"
 pattern = "(abc|abd)"
 input = "abd"
 matches = [[0, 3]]
@@ -428,7 +428,7 @@ input = "\n\nb"
 matches = [[0, 1], [1, 2], [2, 3]]
 
 [[test]]
-name = "fwd_lb_prefix_line_anchor_bounded_repeat_alt"
+name = "fwd_lb_prefix_line_anchor_bounded_repeat_union"
 pattern = '^{3}([\w]{2,}0{3}|_?)'
 input = "\n\n"
 matches = [[0, 1], [1, 2], [2, 2]]
@@ -459,13 +459,13 @@ input = "sample_A003_chunk_001.txt"
 matches = []
 
 [[test]]
-name = "unanchored_false_positive_alternation_prefix_match"
+name = "unanchored_false_positive_union_prefix_match"
 pattern = "A001|A002"
 input = "A003"
 matches = []
 
 [[test]]
-name = "unanchored_false_positive_alternation_no_match"
+name = "unanchored_false_positive_union_no_match"
 pattern = "A001|A002"
 input = "A004"
 matches = []
@@ -492,14 +492,14 @@ matches = []
 anchored = true
 
 [[test]]
-name = "unanchored_false_positive_alternation_prefix_match_anchored"
+name = "unanchored_false_positive_union_prefix_match_anchored"
 pattern = "A001|A002"
 input = "A003"
 matches = []
 anchored = true
 
 [[test]]
-name = "unanchored_false_positive_alternation_no_match_anchored"
+name = "unanchored_false_positive_union_no_match_anchored"
 pattern = "A001|A002"
 input = "A004"
 matches = []
@@ -545,13 +545,13 @@ matches = [[0, 0], [1, 1], [4, 5]]
 
 
 [[test]]
-name = "sanity_always_nullable_star_alt"
+name = "sanity_always_nullable_star_union"
 pattern = 'a*'
 input = "aaa"
 matches = [[0, 3], [3, 3]]
 
 [[test]]
-name = "sanity_always_nullable_alternation_star"
+name = "sanity_always_nullable_union_star"
 pattern = '(a|b)*'
 input = "abab"
 matches = [[0, 4], [4, 4]]
@@ -569,27 +569,27 @@ input = "xy"
 matches = [[0, 2], [2, 2]]
 
 [[test]]
-name = "optional_atom_before_literal_newline_alternation_ascii"
+name = "optional_atom_before_literal_newline_union_ascii"
 pattern = 'x?\n|x'
 input = "x\n"
 matches = [[0, 2]]
 ascii = true
 
 [[test]]
-name = "optional_atom_before_literal_newline_alternation_default"
+name = "optional_atom_before_literal_newline_union_default"
 pattern = 'x?\n|x'
 input = "x\n"
 matches = [[0, 2]]
 
 [[test]]
-name = "optional_atom_before_literal_newline_alternation_javascript"
+name = "optional_atom_before_literal_newline_union_javascript"
 pattern = 'x?\n|x'
 input = "x\n"
 matches = [[0, 2]]
 javascript = true
 
 [[test]]
-name = "optional_atom_before_literal_newline_alternation_full"
+name = "optional_atom_before_literal_newline_union_full"
 pattern = 'x?\n|x'
 input = "x\n"
 matches = [[0, 2]]
@@ -872,27 +872,27 @@ matches = [[0, 0]]
 multiline = false
 
 [[test]]
-name = "alternation_repeated_group_impossible_len1_match"
+name = "union_repeated_group_impossible_len1_match"
 pattern = '[ac]a|(?:a*dd)*'
 input = "caad"
 matches = [[0, 2], [2, 2], [3, 3], [4, 4]]
 
 [[test]]
-name = "alternation_repeated_group_impossible_len1_match_ascii"
+name = "union_repeated_group_impossible_len1_match_ascii"
 pattern = '[ac]a|(?:a*dd)*'
 ascii = true
 input = "caad"
 matches = [[0, 2], [2, 2], [3, 3], [4, 4]]
 
 [[test]]
-name = "alternation_repeated_group_impossible_len1_match_full"
+name = "union_repeated_group_impossible_len1_match_full"
 pattern = '[ac]a|(?:a*dd)*'
 full = true
 input = "caad"
 matches = [[0, 2], [2, 2], [3, 3], [4, 4]]
 
 [[test]]
-name = "alternation_repeated_group_impossible_len1_match_javascript"
+name = "union_repeated_group_impossible_len1_match_javascript"
 pattern = '[ac]a|(?:a*dd)*'
 javascript = true
 input = "caad"

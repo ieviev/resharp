@@ -33,10 +33,7 @@ pub fn hex(bytes: &[u8]) -> String {
     out
 }
 
-/// a regex from the subset where resharp and `regex` agree on `is_match`: ascii literals,
-/// `.`, classes, alternation, concat, grouping, greedy quantifiers. no anchors, `\b`,
-/// `\w`/`\d`/`\s`, backreferences or resharp-only operators. leftmost-longest vs
-/// leftmost-greedy can only change match length there, never existence.
+/// Subset where resharp and `regex` agree on `is_match`.
 #[derive(Debug)]
 pub struct DiffPattern(pub String);
 
@@ -66,7 +63,6 @@ fn gen_node(u: &mut Unstructured<'_>, out: &mut String, depth: u8) -> Result<()>
                 gen_node(u, out, depth - 1)?;
             }
         }
-        // alternation, wrapped so the `|` binds where intended.
         1 => {
             out.push_str("(?:");
             gen_node(u, out, depth - 1)?;

@@ -32,8 +32,8 @@ fn deeply_nested_repetitions_rejected() {
         assert!(Regex::new(p).is_err(), "expected error for {p:?}");
     }
 
-    let long_alt = format!("{}|{}", "a".repeat(5000), "b".repeat(5000));
-    assert!(Regex::new(&long_alt).is_err());
+    let long_union = format!("{}|{}", "a".repeat(5000), "b".repeat(5000));
+    assert!(Regex::new(&long_union).is_err());
 
     let accept = [
         "(?:a(?:b(?:c(?:FooBar){2}){2}){2}){2}",
@@ -46,7 +46,7 @@ fn deeply_nested_repetitions_rejected() {
 }
 
 #[test]
-fn mixed_alt_and_intersection_top_level_matches_explicit_grouping() {
+fn mixed_union_and_intersection_top_level_matches_explicit_grouping() {
     let cases = [
         ("^&|&$", "(?:^&)|(?:&$)"),
         (r"\s|&nbsp;", r"\s|(?:&nbsp;)"),

@@ -34,7 +34,7 @@ input = " 2)"
 rev_nulls = [1]
 
 [[test]]
-name = "literal_lookahead_alt_star_plus"
+name = "literal_lookahead_union_star_plus"
 pattern = '(?:(?=b)|-)b*b+'
 input = " b"
 rev_nulls = [1]
@@ -52,7 +52,7 @@ input = " b)"
 rev_nulls = [1]
 
 [[test]]
-name = "literal_alt_star_plus_neg_lookahead"
+name = "literal_union_star_plus_neg_lookahead"
 pattern = '(?:b|-)b*b+(?!b)'
 input = " b)"
 rev_nulls = []

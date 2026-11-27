@@ -52,7 +52,7 @@ pub struct PatternFlags {
     /// max upper bound on `expanded_ast_size` before parser rejects the
     /// pattern as too complex. default 50_000.
     pub expanded_ast_limit: u64,
-    /// max children allowed in any single `Concat`/`Alternation`/
+    /// max children allowed in any single `Concat`/`Union`/
     /// `Intersection` node. default 4_000.
     pub max_list_len: usize,
     /// max upper bound on bounded repetition `{n,m}`. default 500.
@@ -405,7 +405,15 @@ pub struct ParseError {
 
 impl std::fmt::Display for ParseError {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "{:?}: {:?}", self.kind, self.span)
+        let (start, end) = (self.span.start.offset, self.span.end.offset);
+        match self.pattern.get(start..end).filter(|s| !s.is_empty()) {
+            Some(text) => {
+                let shown: String = text.chars().take(40).collect();
+                let dots = if shown.len() < text.len() { "..." } else { "" };
+                write!(f, "{} (at offset {start}: `{shown}{dots}`)", self.kind)
+            }
+            None => write!(f, "{} (at offset {start})", self.kind),
+        }
     }
 }
 impl std::error::Error for ParseError {}
@@ -423,7 +431,7 @@ enum GroupState {
         /// Whether this group has the `x` flag enabled or not.
         ignore_whitespace: bool,
     },
-    Alternation(ast::Alternation),
+    Union(ast::Union),
     Intersection(ast::Intersection),
 }
 
@@ -564,7 +572,7 @@ fn ensure_lookbehind_at_start(ast: &Ast, at_start: bool) -> core::result::Result
             }
             Ok(())
         }
-        Ast::Alternation(a) => {
+        Ast::Union(a) => {
             for child in &a.asts {
                 ensure_lookbehind_at_start(child, at_start)?;
             }
@@ -642,7 +650,7 @@ fn ast_may_consume(ast: &Ast) -> bool {
                 RepetitionKind::Range(_) => true,
             }
         }
-        Ast::Alternation(a) => a.asts.iter().any(ast_may_consume),
+        Ast::Union(a) => a.asts.iter().any(ast_may_consume),
         Ast::Intersection(i) => i.asts.iter().any(ast_may_consume),
         Ast::Complement(_) => true,
         Ast::Concat(c) => c.asts.iter().any(ast_may_consume),
@@ -730,11 +738,8 @@ impl<'s> ResharpParser<'s> {
         }
     }
 
-    fn unsupported_error(&self, _: TranslateError) -> ParseError {
-        self.error(
-            Span::splat(self.pos()),
-            ast::ErrorKind::UnsupportedResharpRegex,
-        )
+    fn unsupported_error(&self, e: TranslateError) -> ParseError {
+        self.error(self.span(), ast::ErrorKind::Unsupported(e.0))
     }
 
     fn offset(&self) -> usize {
@@ -949,10 +954,10 @@ impl<'s> ResharpParser<'s> {
     }
 
     #[inline(never)]
-    fn push_alternate(&self, mut concat: ast::Concat) -> Result<ast::Concat> {
+    fn push_union(&self, mut concat: ast::Concat) -> Result<ast::Concat> {
         assert_eq!(self.char(), '|');
         concat.span.end = self.pos();
-        self.push_or_add_alternation(concat);
+        self.push_or_add_union(concat);
         self.bump();
         Ok(ast::Concat {
             span: self.span(),
@@ -977,16 +982,16 @@ impl<'s> ResharpParser<'s> {
         (concat.into_ast(), start)
     }
 
-    fn push_or_add_alternation(&self, concat: Concat) {
+    fn push_or_add_union(&self, concat: Concat) {
         use self::GroupState::*;
 
         let (arm, start) = self.close_intersection(concat);
         let mut stack = self.parser().stack_group.borrow_mut();
-        if let Some(&mut Alternation(ref mut alts)) = stack.last_mut() {
-            alts.asts.push(arm);
+        if let Some(&mut Union(ref mut union)) = stack.last_mut() {
+            union.asts.push(arm);
             return;
         }
-        stack.push(Alternation(ast::Alternation {
+        stack.push(Union(ast::Union {
             span: Span::new(start, self.pos()),
             asts: vec![arm],
         }));
@@ -1007,13 +1012,13 @@ impl<'s> ResharpParser<'s> {
                     int.asts.push(ast);
                     ast = Ast::intersection(int);
                 }
-                Some(Alternation(_)) => {
-                    let Some(Alternation(mut alt)) = stack.pop() else {
+                Some(Union(_)) => {
+                    let Some(Union(mut union)) = stack.pop() else {
                         unreachable!()
                     };
-                    alt.span.end = self.pos();
-                    alt.asts.push(ast);
-                    ast = Ast::alternation(alt);
+                    union.span.end = self.pos();
+                    union.asts.push(ast);
+                    ast = Ast::union(union);
                 }
                 _ => break,
             }
@@ -1037,8 +1042,8 @@ impl<'s> ResharpParser<'s> {
         use self::GroupState::*;
 
         let mut stack = self.parser().stack_group.borrow_mut();
-        if let Some(&mut Intersection(ref mut alts)) = stack.last_mut() {
-            alts.asts.push(concat.into_ast());
+        if let Some(&mut Intersection(ref mut arms)) = stack.last_mut() {
+            arms.asts.push(concat.into_ast());
             return;
         }
         stack.push(Intersection(ast::Intersection {
@@ -1131,7 +1136,7 @@ impl<'s> ResharpParser<'s> {
                 group,
                 ignore_whitespace,
             }) => (concat, group, ignore_whitespace),
-            None | Some(Alternation(_)) | Some(Intersection(_)) => {
+            None | Some(Union(_)) | Some(Intersection(_)) => {
                 return Err(self.error(self.span_char(), ast::ErrorKind::GroupUnopened));
             }
         };
@@ -1165,8 +1170,8 @@ impl<'s> ResharpParser<'s> {
             Some(GroupState::Group { group, .. }) => {
                 Err(self.error(group.span, ast::ErrorKind::GroupUnclosed))
             }
-            Some(GroupState::Alternation(_)) | Some(GroupState::Intersection(_)) => {
-                unreachable!("close_ops must consume every pending Alternation/Intersection")
+            Some(GroupState::Union(_)) | Some(GroupState::Intersection(_)) => {
+                unreachable!("close_ops must consume every pending Union/Intersection")
             }
         }
     }
@@ -1297,18 +1302,12 @@ impl<'s> ResharpParser<'s> {
                     Ok(result)
                 }
             },
-            hir::HirKind::Look(_) => Err(self.error(
-                Span::splat(self.pos()),
-                ast::ErrorKind::UnsupportedResharpRegex,
-            )),
-            hir::HirKind::Repetition(_) => Err(self.error(
-                Span::splat(self.pos()),
-                ast::ErrorKind::UnsupportedResharpRegex,
-            )),
-            hir::HirKind::Capture(_) => Err(self.error(
-                Span::splat(self.pos()),
-                ast::ErrorKind::UnsupportedResharpRegex,
-            )),
+            hir::HirKind::Look(_)
+            | hir::HirKind::Repetition(_)
+            | hir::HirKind::Capture(_)
+            | hir::HirKind::Alternation(_) => {
+                unreachable!("translator only produces literals and classes")
+            }
             hir::HirKind::Concat(body) => {
                 let mut result = NodeId::EPS;
                 for child in body {
@@ -1317,10 +1316,6 @@ impl<'s> ResharpParser<'s> {
                 }
                 Ok(result)
             }
-            hir::HirKind::Alternation(_) => Err(self.error(
-                Span::splat(self.pos()),
-                ast::ErrorKind::UnsupportedResharpRegex,
-            )),
         }
     }
 
@@ -1330,7 +1325,7 @@ impl<'s> ResharpParser<'s> {
         tb: &mut TB<'s>,
     ) -> Result<NodeId> {
         match self.translator.translate(orig_ast) {
-            Err(_) => Err(self.error(self.span(), ast::ErrorKind::UnicodeClassInvalid)),
+            Err(e) => Err(self.unsupported_error(e)),
             Ok(hir) => self.hir_to_node_id(&hir, tb),
         }
     }
@@ -1358,10 +1353,9 @@ impl<'s> ResharpParser<'s> {
         kind: regex_syntax::ast::ClassPerlKind,
         tb: &mut TB<'s>,
     ) -> Result<NodeId> {
-        let w = self
-            .perl_classes
-            .iter()
-            .find(|(c_uni, c_neg, c_kind, _)| *c_uni == self.uni.get() && *c_kind == kind && *c_neg == negated);
+        let w = self.perl_classes.iter().find(|(c_uni, c_neg, c_kind, _)| {
+            *c_uni == self.uni.get() && *c_kind == kind && *c_neg == negated
+        });
         match w {
             Some((_, _, _, value)) => Ok(*value),
             None => {
@@ -1456,7 +1450,8 @@ impl<'s> ResharpParser<'s> {
                         pos
                     }
                 };
-                self.perl_classes.push((self.uni.get(), negated, kind, translated));
+                self.perl_classes
+                    .push((self.uni.get(), negated, kind, translated));
                 Ok(translated)
             }
         }
@@ -1485,26 +1480,22 @@ impl<'s> ResharpParser<'s> {
                 };
                 let kind = Self::word_char_kind(&c.asts[edge], left);
                 match kind {
-                    MaybeWord => {
-                        match Self::concat_neighbor_kind(&c.asts, edge, dir) {
-                            Word => Word,
-                            Edge => MaybeWord,
-                            _ => Unknown,
-                        }
-                    }
-                    MaybeNonWord => {
-                        match Self::concat_neighbor_kind(&c.asts, edge, dir) {
-                            NonWord => NonWord,
-                            Edge => MaybeNonWord,
-                            _ => Unknown,
-                        }
-                    }
+                    MaybeWord => match Self::concat_neighbor_kind(&c.asts, edge, dir) {
+                        Word => Word,
+                        Edge => MaybeWord,
+                        _ => Unknown,
+                    },
+                    MaybeNonWord => match Self::concat_neighbor_kind(&c.asts, edge, dir) {
+                        NonWord => NonWord,
+                        Edge => MaybeNonWord,
+                        _ => Unknown,
+                    },
                     other => other,
                 }
             }
-            Ast::Alternation(alt) if !alt.asts.is_empty() => {
-                let first = Self::word_char_kind(&alt.asts[0], left);
-                if alt.asts[1..]
+            Ast::Union(union) if !union.asts.is_empty() => {
+                let first = Self::word_char_kind(&union.asts[0], left);
+                if union.asts[1..]
                     .iter()
                     .all(|a| Self::word_char_kind(a, left) == first)
                 {
@@ -1520,8 +1511,7 @@ impl<'s> ResharpParser<'s> {
                     ast::RepetitionKind::ZeroOrMore
                         | ast::RepetitionKind::ZeroOrOne
                         | ast::RepetitionKind::Range(
-                            ast::RepetitionRange::Bounded(0, _)
-                                | ast::RepetitionRange::Exactly(0)
+                            ast::RepetitionRange::Bounded(0, _) | ast::RepetitionRange::Exactly(0)
                         )
                 );
                 if nullable {
@@ -1562,18 +1552,15 @@ impl<'s> ResharpParser<'s> {
             | Ast::Dot(_)
             | Ast::Top(_) => Some(ast),
             Ast::Group(g) => Self::edge_class_ast(&g.ast, left),
-            Ast::Concat(c) if !c.asts.is_empty() => {
-                Self::concat_edge_index(&c.asts, left)
-                    .and_then(|e| Self::edge_class_ast(&c.asts[e], left))
-            }
+            Ast::Concat(c) if !c.asts.is_empty() => Self::concat_edge_index(&c.asts, left)
+                .and_then(|e| Self::edge_class_ast(&c.asts[e], left)),
             Ast::Repetition(r) => {
                 let nullable = matches!(
                     &r.op.kind,
                     ast::RepetitionKind::ZeroOrMore
                         | ast::RepetitionKind::ZeroOrOne
                         | ast::RepetitionKind::Range(
-                            ast::RepetitionRange::Bounded(0, _)
-                                | ast::RepetitionRange::Exactly(0)
+                            ast::RepetitionRange::Bounded(0, _) | ast::RepetitionRange::Exactly(0)
                         )
                 );
                 if nullable {
@@ -1635,7 +1622,7 @@ impl<'s> ResharpParser<'s> {
                         }
                         let body = self.ast_to_node_id(&la.ast, translator, tb)?;
                         let body = tb.try_elim_lookarounds(body).ok_or_else(|| {
-                            self.error(self.span(), ast::ErrorKind::UnsupportedResharpRegex)
+                            self.error(self.span(), ast::ErrorKind::Unsupported("`\\b` next to a lookaround it cannot be combined with is not supported"))
                         })?;
                         let body_ts = tb.mk_concat(body, NodeId::TS);
                         let constraint = match kind {
@@ -1649,7 +1636,7 @@ impl<'s> ResharpParser<'s> {
                     other => {
                         let n = self.ast_to_node_id(other, translator, tb)?;
                         let n = tb.try_elim_lookarounds(n).ok_or_else(|| {
-                            self.error(self.span(), ast::ErrorKind::UnsupportedResharpRegex)
+                            self.error(self.span(), ast::ErrorKind::Unsupported("`\\b` next to a lookaround it cannot be combined with is not supported"))
                         })?;
                         if tb.get_min_max_length(n) == (0, 0) {
                             // bare zero-width assertion (e.g. `\z`): Concat(n, TS) would need a next byte
@@ -1678,16 +1665,16 @@ impl<'s> ResharpParser<'s> {
             let neighbor_node = Self::strip_trailing_lookahead(tb, neighbor_node);
             let mut neighbor_node = tb
                 .try_elim_lookarounds(neighbor_node)
-                .ok_or_else(|| self.error(self.span(), ast::ErrorKind::UnsupportedResharpRegex))?;
+                .ok_or_else(|| self.error(self.span(), ast::ErrorKind::Unsupported("`\\b` next to a lookaround it cannot be combined with is not supported")))?;
             neighbor_node = tb
                 .reverse(neighbor_node)
-                .map_err(|_| self.error(self.span(), ast::ErrorKind::UnsupportedResharpRegex))?;
+                .map_err(|_| self.error(self.span(), ast::ErrorKind::Unsupported("`\\b` next to a lookaround it cannot be combined with is not supported")))?;
             let rev_word = tb
                 .reverse(word_id)
-                .map_err(|_| self.error(self.span(), ast::ErrorKind::UnsupportedResharpRegex))?;
+                .map_err(|_| self.error(self.span(), ast::ErrorKind::Unsupported("`\\b` next to a lookaround it cannot be combined with is not supported")))?;
             let rev_not_word = tb
                 .reverse(not_word_id)
-                .map_err(|_| self.error(self.span(), ast::ErrorKind::UnsupportedResharpRegex))?;
+                .map_err(|_| self.error(self.span(), ast::ErrorKind::Unsupported("`\\b` next to a lookaround it cannot be combined with is not supported")))?;
             let word_prefix = tb.mk_concat(rev_word, NodeId::TS);
             let non_word_prefix = tb.mk_concat(rev_not_word, NodeId::TS);
             return if tb.subsumes(word_prefix, neighbor_node) == Some(true) {
@@ -1756,11 +1743,13 @@ impl<'s> ResharpParser<'s> {
                 ast::RepetitionKind::Range(ast::RepetitionRange::Exactly(0))
             ),
             // transparent only when scanning away from the edge it anchors
-            Ast::Assertion(a) => matches!(
-                a.kind,
-                ast::AssertionKind::StartLine | ast::AssertionKind::EndLine
-            ) || matches!(a.kind, ast::AssertionKind::StartText if dir > 0)
-                || matches!(a.kind, ast::AssertionKind::EndText if dir < 0),
+            Ast::Assertion(a) => {
+                matches!(
+                    a.kind,
+                    ast::AssertionKind::StartLine | ast::AssertionKind::EndLine
+                ) || matches!(a.kind, ast::AssertionKind::StartText if dir > 0)
+                    || matches!(a.kind, ast::AssertionKind::EndText if dir < 0)
+            }
             _ => false,
         }
     }
@@ -1818,9 +1807,7 @@ impl<'s> ResharpParser<'s> {
                 if tb.get_kind(children[k - 1]) == Kind::End
                     && (children[k] == wb || children[k] == non_wb)
                 {
-                    return Err(
-                        self.error(self.span(), ast::ErrorKind::UnsupportedResharpRegex)
-                    );
+                    return Err(self.error(self.span(), ast::ErrorKind::Unsupported("`\\b` directly after an end anchor is not supported")));
                 }
                 Self::classify(tb, children[k - 1], word_suf, non_word_suf)
             };
@@ -1830,7 +1817,7 @@ impl<'s> ResharpParser<'s> {
                 Self::classify(tb, children[k + 1], word_pref, non_word_pref)
             };
             children[k] = Self::rewrite_wb_in_node(tb, children[k], wb, non_wb, word, l, r)
-                .ok_or_else(|| self.error(self.span(), ast::ErrorKind::UnsupportedResharpRegex))?;
+                .ok_or_else(|| self.error(self.span(), ast::ErrorKind::Unsupported("`\\b` next to a lookaround it cannot be combined with is not supported")))?;
         }
         Ok(())
     }
@@ -2157,7 +2144,7 @@ impl<'s> ResharpParser<'s> {
             Ast::Empty(_) => Ok(NodeId::EPS),
             Ast::Flags(f) => {
                 if f.flags.flag_state(ast::Flag::SwapGreed).is_some() {
-                    return Err(self.error(f.span, ast::ErrorKind::UnsupportedResharpRegex));
+                    return Err(self.error(f.span, ast::ErrorKind::Unsupported("the swap-greed flag `(?U)` is not supported")));
                 }
                 let mut translator_builder = self.default_translator_builder();
                 if let Some(state) = f.flags.flag_state(ast::Flag::CaseInsensitive) {
@@ -2231,22 +2218,22 @@ impl<'s> ResharpParser<'s> {
                     Ok(tb.mk_lookahead(union, NodeId::MISSING, 0))
                 }
                 ast::AssertionKind::WordBoundaryStart => {
-                    Err(self.error(a.span, ast::ErrorKind::UnsupportedResharpRegex))
+                    Err(self.error(a.span, ast::ErrorKind::Unsupported("`\\b{start}` is not supported")))
                 }
                 ast::AssertionKind::WordBoundaryEnd => {
-                    Err(self.error(a.span, ast::ErrorKind::UnsupportedResharpRegex))
+                    Err(self.error(a.span, ast::ErrorKind::Unsupported("`\\b{end}` is not supported")))
                 }
                 ast::AssertionKind::WordBoundaryStartAngle => {
-                    Err(self.error(a.span, ast::ErrorKind::UnsupportedResharpRegex))
+                    Err(self.error(a.span, ast::ErrorKind::Unsupported("`\\<` is not supported")))
                 }
                 ast::AssertionKind::WordBoundaryEndAngle => {
-                    Err(self.error(a.span, ast::ErrorKind::UnsupportedResharpRegex))
+                    Err(self.error(a.span, ast::ErrorKind::Unsupported("`\\>` is not supported")))
                 }
                 ast::AssertionKind::WordBoundaryStartHalf => {
-                    Err(self.error(a.span, ast::ErrorKind::UnsupportedResharpRegex))
+                    Err(self.error(a.span, ast::ErrorKind::Unsupported("`\\b{start-half}` is not supported")))
                 }
                 ast::AssertionKind::WordBoundaryEndHalf => {
-                    Err(self.error(a.span, ast::ErrorKind::UnsupportedResharpRegex))
+                    Err(self.error(a.span, ast::ErrorKind::Unsupported("`\\b{end-half}` is not supported")))
                 }
             },
             Ast::ClassUnicode(c) => {
@@ -2303,17 +2290,22 @@ impl<'s> ResharpParser<'s> {
                     self.translator_to_node_id(&orig_ast, translator, tb)
                 }
                 regex_syntax::ast::ClassSet::BinaryOp(_) => {
-                    Err(self.error(c.span, ast::ErrorKind::UnsupportedResharpRegex))
+                    Err(self.error(c.span, ast::ErrorKind::Unsupported("`&&`, `--`, `~~` in a character class are not supported; use `&`, `|`, `~(...)`")))
                 }
             },
             Ast::Repetition(r) => {
                 let rep_span = r.span;
+                if Self::rep_hi(&r.op.kind) >= 2 && self.ast_has_capture(&r.ast) {
+                    return Err(self.error(rep_span, ast::ErrorKind::CaptureGroupInRepetition));
+                }
                 let body = self.ast_to_node_id(&r.ast, translator, tb);
                 match body {
                     Ok(body) => match &r.op.kind {
                         ast::RepetitionKind::ZeroOrOne => {
                             if opt_wrapper_loses_tag_conditionality(tb, body) {
-                                return Err(self.error(rep_span, ast::ErrorKind::UnsupportedResharpRegex));
+                                return Err(
+                                    self.error(rep_span, ast::ErrorKind::Unsupported("`?` on a capture group that can match empty is not supported"))
+                                );
                             }
                             Ok(tb.mk_opt(body))
                         }
@@ -2322,7 +2314,8 @@ impl<'s> ResharpParser<'s> {
                         ast::RepetitionKind::Range(r) => match r {
                             ast::RepetitionRange::Exactly(n) => {
                                 if *n == 0 && body.contains_tags(tb) {
-                                    return Err(self.error(rep_span, ast::ErrorKind::UnsupportedResharpRegex));
+                                    return Err(self
+                                        .error(rep_span, ast::ErrorKind::Unsupported("capture group repeated zero times never participates")));
                                 }
                                 Ok(tb.mk_repeat(body, *n, *n))
                             }
@@ -2338,20 +2331,27 @@ impl<'s> ResharpParser<'s> {
 
                             ast::RepetitionRange::Bounded(n, m) => {
                                 if *m == 0 && body.contains_tags(tb) {
-                                    return Err(self.error(rep_span, ast::ErrorKind::UnsupportedResharpRegex));
+                                    return Err(self
+                                        .error(rep_span, ast::ErrorKind::Unsupported("capture group repeated zero times never participates")));
                                 }
-                                if *n == 0 && *m > 0 && opt_wrapper_loses_tag_conditionality(tb, body) {
-                                    return Err(self.error(rep_span, ast::ErrorKind::UnsupportedResharpRegex));
+                                if *n == 0
+                                    && *m > 0
+                                    && opt_wrapper_loses_tag_conditionality(tb, body)
+                                {
+                                    return Err(self
+                                        .error(rep_span, ast::ErrorKind::Unsupported("`?` on a capture group that can match empty is not supported")));
                                 }
                                 let variance = m.saturating_sub(*n);
                                 let has_fused_tail = (body.is_lookahead(tb)
                                     && body.right(tb) != NodeId::MISSING)
-                                    || (body.is_lookbehind(tb) && body.right(tb) != NodeId::MISSING);
+                                    || (body.is_lookbehind(tb)
+                                        && body.right(tb) != NodeId::MISSING);
                                 if (variance >= 2
                                     && (body.is_lookahead(tb) || body.is_lookbehind(tb)))
                                     || (variance >= 1 && has_fused_tail)
                                 {
-                                    return Err(self.error(rep_span, ast::ErrorKind::UnsupportedResharpRegex));
+                                    return Err(self
+                                        .error(rep_span, ast::ErrorKind::Unsupported("a variable-count repeat of a lookaround is not supported")));
                                 }
                                 Ok(tb.mk_repeat(body, *n, *m))
                             }
@@ -2371,7 +2371,9 @@ impl<'s> ResharpParser<'s> {
                         let mut prefix = NodeId::EPS;
                         let mut rest = body;
                         // `(?=^)`: bare lookbehind body has no Concat for the loop below
-                        if tb.get_kind(rest) == Kind::Lookbehind && rest.right(tb) == NodeId::MISSING {
+                        if tb.get_kind(rest) == Kind::Lookbehind
+                            && rest.right(tb) == NodeId::MISSING
+                        {
                             prefix = rest;
                             rest = NodeId::EPS;
                         }
@@ -2383,13 +2385,13 @@ impl<'s> ResharpParser<'s> {
                             rest = rest.right(tb);
                         }
                         if prefix == NodeId::EPS || rest.contains_lookbehind(tb) {
-                            return Err(self.error(g.span, ast::ErrorKind::UnsupportedResharpRegex));
+                            return Err(self.error(g.span, ast::ErrorKind::Unsupported("lookbehind in a lookahead must come first")));
                         }
                         let la = tb.mk_lookahead(rest, NodeId::MISSING, 0);
                         Ok(tb.mk_concat(prefix, la))
                     }
                     ast::LookaroundKind::NegativeLookahead if body.contains_lookbehind(tb) => {
-                        Err(self.error(g.span, ast::ErrorKind::UnsupportedResharpRegex))
+                        Err(self.error(g.span, ast::ErrorKind::Unsupported("lookbehind inside a negative lookahead is not supported")))
                     }
                     ast::LookaroundKind::PositiveLookahead => {
                         Ok(tb.mk_lookahead(body, NodeId::MISSING, 0))
@@ -2398,7 +2400,7 @@ impl<'s> ResharpParser<'s> {
                     | ast::LookaroundKind::NegativeLookbehind
                         if body.contains_lookahead(tb) =>
                     {
-                        Err(self.error(g.span, ast::ErrorKind::UnsupportedResharpRegex))
+                        Err(self.error(g.span, ast::ErrorKind::Unsupported("a lookahead inside a lookbehind is not supported")))
                     }
                     ast::LookaroundKind::PositiveLookbehind => {
                         Ok(tb.mk_lookbehind(body, NodeId::MISSING))
@@ -2438,7 +2440,9 @@ impl<'s> ResharpParser<'s> {
                     }
                 }
                 let captures = match g.kind {
-                    ast::GroupKind::CaptureName { .. } | ast::GroupKind::CaptureAnonymous(_) => true,
+                    ast::GroupKind::CaptureName { .. } | ast::GroupKind::CaptureAnonymous(_) => {
+                        true
+                    }
                     ast::GroupKind::CaptureIndex(_) => self.parser().implicit_captures,
                     _ => false,
                 };
@@ -2464,7 +2468,7 @@ impl<'s> ResharpParser<'s> {
                     Ok(body)
                 }
             }
-            Ast::Alternation(a) => {
+            Ast::Union(a) => {
                 let mut children = vec![];
                 for ast in &a.asts {
                     {
@@ -2485,7 +2489,7 @@ impl<'s> ResharpParser<'s> {
                         Ast::Flags(f) => {
                             if f.flags.flag_state(ast::Flag::SwapGreed).is_some() {
                                 return Err(
-                                    self.error(f.span, ast::ErrorKind::UnsupportedResharpRegex)
+                                    self.error(f.span, ast::ErrorKind::Unsupported("the swap-greed flag `(?U)` is not supported"))
                                 );
                             }
                             let mut translator_builder = self.default_translator_builder();
@@ -2548,14 +2552,14 @@ impl<'s> ResharpParser<'s> {
                                 prev_boundary_child = None;
                                 children.push(node_id);
                             }
-                        },
+                        }
                         None => {
                             let node_id = self.ast_to_node_id(ast, translator, tb)?;
                             if node_id != resharp_algebra::NodeId::EPS {
                                 prev_boundary_child = None;
                                 children.push(node_id);
                             }
-                        },
+                        }
                     }
                     i += 1;
                 }
@@ -2573,8 +2577,13 @@ impl<'s> ResharpParser<'s> {
                 Ok(tb.mk_inters(children.into_iter()))
             }
             Ast::Complement(complement) => {
+                if self.ast_has_capture(&complement.ast) {
+                    return Err(self.error(complement.span, ast::ErrorKind::CaptureGroupInComplement));
+                }
                 if self.ast_contains_lookaround(&complement.ast) {
-                    return Err(self.error(complement.span, ast::ErrorKind::UnsupportedResharpRegex));
+                    return Err(
+                        self.error(complement.span, ast::ErrorKind::Unsupported("lookaround inside `~(...)` is not supported"))
+                    );
                 }
                 let body = self.ast_to_node_id(&complement.ast, translator, tb)?;
                 Ok(tb.mk_compl(body))
@@ -2595,7 +2604,7 @@ impl<'s> ResharpParser<'s> {
             match self.char() {
                 '(' => concat = self.push_group(concat)?,
                 ')' => concat = self.pop_group(concat)?,
-                '|' => concat = self.push_alternate(concat)?,
+                '|' => concat = self.push_union(concat)?,
                 '&' => concat = self.push_intersect(concat)?,
                 '~' => concat = self.push_compl_group(concat)?,
                 '[' => {
@@ -2620,14 +2629,14 @@ impl<'s> ResharpParser<'s> {
                 _ => concat.asts.push(self.parse_primitive()?.into_ast()),
             }
             if self.stack_group.borrow().len() > self.max_depth {
-                return Err(self.error(self.span(), ast::ErrorKind::UnsupportedResharpRegex));
+                return Err(self.error(self.span(), ast::ErrorKind::Unsupported("pattern nesting is too deep")));
             }
         }
         let ast = self.pop_group_end(concat)?;
         if expanded_ast_size(&ast, self.expanded_ast_limit) >= self.expanded_ast_limit
             || max_concat_length(&ast) >= self.max_list_len
         {
-            return Err(self.error(*ast.span(), ast::ErrorKind::UnsupportedResharpRegex));
+            return Err(self.error(*ast.span(), ast::ErrorKind::Unsupported("pattern is too large after expanding repetitions")));
         }
         Ok(Self::drop_repeated_word_boundaries(ast))
     }
@@ -2635,7 +2644,7 @@ impl<'s> ResharpParser<'s> {
     fn parse(&mut self, tb: &mut TB<'s>) -> Result<NodeId> {
         let ast = self.parse_inner()?;
         if let Err(span) = ensure_lookbehind_at_start(&ast, true) {
-            return Err(self.error(span, ast::ErrorKind::UnsupportedResharpRegex));
+            return Err(self.error(span, ast::ErrorKind::Unsupported("lookbehind is only supported at the start of the pattern or alternative")));
         }
         self.ast_to_node_id(&ast, &mut None, tb)
     }
@@ -2643,7 +2652,7 @@ impl<'s> ResharpParser<'s> {
     fn parse_with_skeleton(&mut self, tb: &mut TB<'s>) -> Result<(NodeId, Option<Skeleton>)> {
         let ast = self.parse_inner()?;
         if let Err(span) = ensure_lookbehind_at_start(&ast, true) {
-            return Err(self.error(span, ast::ErrorKind::UnsupportedResharpRegex));
+            return Err(self.error(span, ast::ErrorKind::Unsupported("lookbehind is only supported at the start of the pattern or alternative")));
         }
         let saved_dot_all = self.dot_all.get();
         let saved_uni = self.uni.get();
@@ -2734,13 +2743,13 @@ impl<'s> ResharpParser<'s> {
                 c.asts = kept;
                 c.into_ast()
             }
-            Ast::Alternation(mut a) => {
+            Ast::Union(mut a) => {
                 a.asts = a
                     .asts
                     .into_iter()
                     .map(Self::drop_repeated_word_boundaries)
                     .collect();
-                Ast::Alternation(a)
+                Ast::Union(a)
             }
             Ast::Group(mut g) => {
                 g.ast = Box::new(Self::drop_repeated_word_boundaries(*g.ast));
@@ -2780,7 +2789,7 @@ impl<'s> ResharpParser<'s> {
 
     fn ast_ambiguous_body(ast: &Ast) -> bool {
         match ast {
-            Ast::Alternation(_) | Ast::Concat(_) | Ast::Repetition(_) => true,
+            Ast::Union(_) | Ast::Concat(_) | Ast::Repetition(_) => true,
             Ast::Group(g) => Self::ast_ambiguous_body(&g.ast),
             _ => false,
         }
@@ -2793,7 +2802,7 @@ impl<'s> ResharpParser<'s> {
                     || Self::ast_needs_repeat_model(&r.ast)
             }
             Ast::Group(g) => Self::ast_needs_repeat_model(&g.ast),
-            Ast::Alternation(a) => a.asts.iter().any(Self::ast_needs_repeat_model),
+            Ast::Union(a) => a.asts.iter().any(Self::ast_needs_repeat_model),
             Ast::Concat(c) => c.asts.iter().any(Self::ast_needs_repeat_model),
             Ast::Intersection(x) => x.asts.iter().any(Self::ast_needs_repeat_model),
             _ => false,
@@ -2804,13 +2813,15 @@ impl<'s> ResharpParser<'s> {
         match ast {
             Ast::Group(g) => {
                 let cap = match g.kind {
-                    ast::GroupKind::CaptureName { .. } | ast::GroupKind::CaptureAnonymous(_) => true,
+                    ast::GroupKind::CaptureName { .. } | ast::GroupKind::CaptureAnonymous(_) => {
+                        true
+                    }
                     ast::GroupKind::CaptureIndex(_) => self.parser().implicit_captures,
                     _ => false,
                 };
                 cap || self.ast_has_capture(&g.ast)
             }
-            Ast::Alternation(a) => a.asts.iter().any(|x| self.ast_has_capture(x)),
+            Ast::Union(a) => a.asts.iter().any(|x| self.ast_has_capture(x)),
             Ast::Concat(c) => c.asts.iter().any(|x| self.ast_has_capture(x)),
             Ast::Intersection(x) => x.asts.iter().any(|a| self.ast_has_capture(a)),
             Ast::Complement(x) => self.ast_has_capture(&x.ast),
@@ -2824,26 +2835,11 @@ impl<'s> ResharpParser<'s> {
         match ast {
             Ast::Lookaround(_) => true,
             Ast::Group(g) => self.ast_contains_lookaround(&g.ast),
-            Ast::Alternation(a) => a.asts.iter().any(|x| self.ast_contains_lookaround(x)),
+            Ast::Union(a) => a.asts.iter().any(|x| self.ast_contains_lookaround(x)),
             Ast::Concat(c) => c.asts.iter().any(|x| self.ast_contains_lookaround(x)),
             Ast::Intersection(x) => x.asts.iter().any(|a| self.ast_contains_lookaround(a)),
             Ast::Complement(x) => self.ast_contains_lookaround(&x.ast),
             Ast::Repetition(r) => self.ast_contains_lookaround(&r.ast),
-            _ => false,
-        }
-    }
-
-    fn ast_has_zero_width_lookaround_arm(&self, ast: &Ast) -> bool {
-        match ast {
-            Ast::Alternation(a) => a
-                .asts
-                .iter()
-                .any(|x| self.ast_contains_lookaround(x) && !ast_may_consume(x)),
-            Ast::Group(g) => self.ast_has_zero_width_lookaround_arm(&g.ast),
-            Ast::Concat(c) => c.asts.iter().any(|x| self.ast_has_zero_width_lookaround_arm(x)),
-            Ast::Intersection(x) => x.asts.iter().any(|a| self.ast_has_zero_width_lookaround_arm(a)),
-            Ast::Complement(x) => self.ast_has_zero_width_lookaround_arm(&x.ast),
-            Ast::Repetition(r) => self.ast_has_zero_width_lookaround_arm(&r.ast),
             _ => false,
         }
     }
@@ -2902,7 +2898,9 @@ impl<'s> ResharpParser<'s> {
                     }
                 }
                 let captures = match g.kind {
-                    ast::GroupKind::CaptureName { .. } | ast::GroupKind::CaptureAnonymous(_) => true,
+                    ast::GroupKind::CaptureName { .. } | ast::GroupKind::CaptureAnonymous(_) => {
+                        true
+                    }
                     ast::GroupKind::CaptureIndex(_) => self.parser().implicit_captures,
                     _ => false,
                 };
@@ -2931,7 +2929,7 @@ impl<'s> ResharpParser<'s> {
                     Ok(child)
                 }
             }
-            Ast::Alternation(a) => {
+            Ast::Union(a) => {
                 let mut children = Vec::with_capacity(a.asts.len());
                 for x in &a.asts {
                     let c = self.ast_to_sk(x, translator, tb, out)?;
@@ -2967,7 +2965,7 @@ impl<'s> ResharpParser<'s> {
                         Ast::Flags(f) => {
                             if f.flags.flag_state(ast::Flag::SwapGreed).is_some() {
                                 return Err(
-                                    self.error(f.span, ast::ErrorKind::UnsupportedResharpRegex)
+                                    self.error(f.span, ast::ErrorKind::Unsupported("the swap-greed flag `(?U)` is not supported"))
                                 );
                             }
                             let mut translator_builder = self.default_translator_builder();
@@ -3051,19 +3049,10 @@ impl<'s> ResharpParser<'s> {
                     return Ok(out.len() as u32 - 1);
                 }
                 let hi = Self::rep_hi(&r.op.kind);
-                if hi >= 2 && (Self::ast_ambiguous_body(&r.ast) || self.ast_has_capture(&r.ast)) {
+                if hi >= 2 && Self::ast_ambiguous_body(&r.ast) {
                     let node = self.ast_to_node_id(ast, translator, tb)?;
                     let child = self.ast_to_sk(&r.ast, translator, tb, out)?;
                     let lo = Self::rep_lo(&r.op.kind);
-                    if lo >= 2 && hi != u32::MAX && self.ast_has_capture(&r.ast) {
-                        let body = out[child as usize].1;
-                        if self.ast_has_zero_width_lookaround_arm(&r.ast) {
-                            return Err(self.error(r.span, ast::ErrorKind::UnsupportedResharpRegex));
-                        }
-                        let dup = tb.mk_repeat(body, lo, hi);
-                        tb.reverse(dup)
-                            .map_err(|_| self.error(r.span, ast::ErrorKind::UnsupportedResharpRegex))?;
-                    }
                     out.push((SkNode::Repeat(child, lo, hi), node));
                     return Ok(out.len() as u32 - 1);
                 }
@@ -3197,7 +3186,7 @@ impl<'s> ResharpParser<'s> {
             ast::RepetitionRange::Bounded(n, m) => *n > self.max_repeat || *m > self.max_repeat,
         };
         if over_limit {
-            return Err(self.error(op_span, ast::ErrorKind::UnsupportedResharpRegex));
+            return Err(self.error(op_span, ast::ErrorKind::Unsupported("repetition count is too large")));
         }
         concat.asts.push(Ast::repetition(ast::Repetition {
             span: ast.span().with_end(self.pos()),
@@ -4026,7 +4015,6 @@ fn is_universal_perl_pair(item: &regex_syntax::ast::ClassSetItem) -> bool {
     }
     match (&items[0], &items[1]) {
         (ClassSetItem::Perl(a), ClassSetItem::Perl(b)) => {
-            
             a.kind == b.kind && a.negated != b.negated
         }
         _ => false,
@@ -4052,7 +4040,7 @@ pub fn max_concat_length(ast: &ast::Ast) -> usize {
             .asts
             .len()
             .max(c.asts.iter().map(max_concat_length).max().unwrap_or(0)),
-        ast::Ast::Alternation(a) => a.asts.iter().map(max_concat_length).max().unwrap_or(0),
+        ast::Ast::Union(a) => a.asts.iter().map(max_concat_length).max().unwrap_or(0),
         ast::Ast::Intersection(i) => i.asts.iter().map(max_concat_length).max().unwrap_or(0),
     }
 }
@@ -4068,7 +4056,7 @@ pub fn expanded_ast_size(ast: &ast::Ast, limit: u64) -> u64 {
             ast::Ast::Complement(c) => go(&c.ast, limit).saturating_add(1).min(limit),
             ast::Ast::Lookaround(l) => go(&l.ast, limit).saturating_add(1).min(limit),
             ast::Ast::Concat(c) => sum_children(&c.asts, limit),
-            ast::Ast::Alternation(a) => sum_children(&a.asts, limit),
+            ast::Ast::Union(a) => sum_children(&a.asts, limit),
             ast::Ast::Intersection(i) => sum_children(&i.asts, limit),
             ast::Ast::Repetition(r) => {
                 let body = go(&r.ast, limit);

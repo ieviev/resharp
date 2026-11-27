@@ -12,7 +12,7 @@ fn double_nested_negative_lookbehind_is_match_stays_bounded() {
 }
 
 #[test]
-fn consuming_alternation_fixed_lookbehind() {
+fn consuming_union_fixed_lookbehind() {
     let cases: &[(&str, &str, &[&str])] = &[
         (r".|(?<=ab)y", "Xaby", &["X", "a", "b", "y"]),
         (
@@ -36,7 +36,7 @@ fn consuming_alternation_fixed_lookbehind() {
 }
 
 #[test]
-fn consuming_alternation_variable_lookbehind_fails_loud() {
+fn consuming_union_variable_lookbehind_fails_loud() {
     for p in [
         r"x|(?<=a[^\n\r]*)y",
         r"a|(?<=a[^\n\r]*)b",
@@ -50,7 +50,7 @@ fn consuming_alternation_variable_lookbehind_fails_loud() {
 }
 
 #[test]
-fn fixed_length_alternation_of_bounded_lookbehind_and_lookahead_is_supported() {
+fn fixed_length_union_of_bounded_lookbehind_and_lookahead_is_supported() {
     // both branches are fixed-length-1, so this must compile and match.
     let re = Regex::new(r"(?<!a)b|b(?!a)").unwrap();
     assert_eq!(
@@ -63,15 +63,18 @@ fn fixed_length_alternation_of_bounded_lookbehind_and_lookahead_is_supported() {
     );
     assert_eq!(
         re.find_all(b"bab").unwrap(),
-        vec![resharp::Match { start: 0, end: 1 }, resharp::Match { start: 2, end: 3 }]
+        vec![
+            resharp::Match { start: 0, end: 1 },
+            resharp::Match { start: 2, end: 3 }
+        ]
     );
 }
 
 #[test]
-fn alternation_branch_lengths_disambiguate_lookbehind() {
+fn union_branch_lengths_disambiguate_lookbehind() {
     assert!(
         Regex::new(r"(?<=A)abc|(?<=C)abcd").is_err(),
-        "ambiguous lookbehind alternation (same start `a`, differing lookbehinds, differing \
+        "ambiguous lookbehind union (same start `a`, differing lookbehinds, differing \
          lengths) is unsupported: the forward pass returns only a length and cannot tell which \
          branch's lookbehind held; must be rejected"
     );
@@ -107,7 +110,7 @@ fn alternation_branch_lengths_disambiguate_lookbehind() {
 }
 
 #[test]
-fn length_one_lookbehind_alternation_supported() {
+fn length_one_lookbehind_union_supported() {
     let re = Regex::new(r"x|(?<=\.)y").unwrap();
     assert_eq!(
         re.find_all(b".axy").unwrap(),
@@ -139,7 +142,9 @@ fn bounded_union_before_mandatory_trailing_class_not_quadratic() {
     let pat = "(?:[cx]{0,50}|[^b]+){0,50}[bx]+";
     let re = Regex::with_options(
         pat,
-        RegexOptions::default().unicode(resharp::UnicodeMode::Ascii).hardening(resharp::HardeningMode::Always),
+        RegexOptions::default()
+            .unicode(resharp::UnicodeMode::Ascii)
+            .hardening(resharp::HardeningMode::Always),
     )
     .unwrap();
     let mut hay = "c".repeat(50).into_bytes();
@@ -183,7 +188,8 @@ fn load_tests(filename: &str) -> Vec<EngineCase> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join(filename);
-    let content = std::fs::read_to_string(&path).unwrap_or_else(|_| panic!("not found {}", filename));
+    let content =
+        std::fs::read_to_string(&path).unwrap_or_else(|_| panic!("not found {}", filename));
     let file: EngineFile = toml::from_str(&content).unwrap();
     assert_unique_names(filename, file.test.iter().map(|tc| tc.name.as_str()));
     file.test
@@ -195,7 +201,10 @@ fn assert_unique_names<'a>(filename: &str, names: impl Iterator<Item = &'a str>)
         if name.is_empty() {
             continue;
         }
-        assert!(seen.insert(name), "file={filename}: duplicate case name {name:?}");
+        assert!(
+            seen.insert(name),
+            "file={filename}: duplicate case name {name:?}"
+        );
     }
 }
 
@@ -305,7 +314,10 @@ fn run_file(filename: &str) {
                 re.is_match(tc.input.as_bytes()).unwrap(),
                 !result.is_empty(),
                 "file={}, name={:?}, pattern={:?}, input={:?}: is_match disagrees with find_all",
-                filename, tc.name, tc.pattern, tc.input
+                filename,
+                tc.name,
+                tc.pattern,
+                tc.input
             );
         }
     }
@@ -343,7 +355,7 @@ fn is_match_and_find_anchored_agree_with_find_all() {
         "cross_feature.toml",
         "date_pattern.toml",
         "edge_cases.toml",
-        "literal_alt.toml",
+        "literal_union.toml",
         "lookaround.toml",
         "paragraph.toml",
         "semantics.toml",
@@ -466,6 +478,18 @@ fn run_file_javascript(filename: &str) {
 #[test]
 fn javascript() {
     run_file_javascript("javascript.toml");
+}
+
+#[cfg(feature = "convergence_prefix")]
+#[test]
+fn convergence_skip_installed_on_live_state() {
+    for p in [r"\w+nn\b", r"a+nn\b", r"[a-z]+nn\b", r"\w+ab\b"] {
+        for mode in [resharp::UnicodeMode::Default, resharp::UnicodeMode::Full] {
+            let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
+            assert_eq!(re.prefix_kind_name(), Some("Convergence"), "pat={p} mode={mode:?}");
+            assert!(re.rev_prefix_skip_is_live(), "pat={p} mode={mode:?}: skip is on the dead state");
+        }
+    }
 }
 
 #[cfg(feature = "convergence_prefix")]
@@ -669,7 +693,11 @@ fn hardened_zero_width_interior_null_matches_default() {
         (r"^_?", &b"\n\n"[..]),
     ] {
         let def = Regex::new(pat).unwrap();
-        let hard = Regex::with_options(pat, RegexOptions::default().hardening(resharp::HardeningMode::Always)).unwrap();
+        let hard = Regex::with_options(
+            pat,
+            RegexOptions::default().hardening(resharp::HardeningMode::Always),
+        )
+        .unwrap();
         assert_eq!(
             def.find_all(hay).unwrap(),
             hard.find_all(hay).unwrap(),
@@ -781,7 +809,7 @@ fn precompiled_complex() {
 }
 
 #[test]
-fn anchored_alt_star_rejected() {
+fn anchored_union_star_rejected() {
     use resharp::{RegexOptions, UnicodeMode};
     for mode in [UnicodeMode::Default, UnicodeMode::Javascript] {
         let opts = RegexOptions::default().unicode(mode);
@@ -851,7 +879,7 @@ fn literal_prefix_with_wildcard() {
 }
 
 #[test]
-fn literal_prefix_alternation_at_root() {
+fn literal_prefix_union_at_root() {
     assert_eq!(extract_prefix("Sherlock|Holmes"), b"");
 }
 
@@ -934,7 +962,10 @@ fn node_capacity_exceeded_during_scan() {
     .unwrap();
     let hay = "abcdefghijklmnopqrstuvwxyz".repeat(4);
     assert!(
-        matches!(re.find_all(hay.as_bytes()), Err(Error::NodeCapacityExceeded(5000))),
+        matches!(
+            re.find_all(hay.as_bytes()),
+            Err(Error::NodeCapacityExceeded(5000))
+        ),
         "expected NodeCapacityExceeded error"
     );
 }
@@ -970,8 +1001,8 @@ fn normal_word_boundary() {
 }
 
 #[test]
-fn literal_alt() {
-    run_file("literal_alt.toml");
+fn literal_union() {
+    run_file("literal_union.toml");
 }
 
 #[test]
@@ -1020,17 +1051,34 @@ fn inline_u_flag_switches_between_full_and_ascii() {
     };
     let deva = "\u{967}\u{968}\u{969}";
     for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full] {
-        assert_eq!(ms(r"(?u)\d+", deva, mode), vec![(0, 9)], "(?u)\\d+ in {mode:?}");
-        assert_eq!(ms(r"(?-u)\w+", "caf\u{e9}", mode), vec![(0, 3)], "(?-u)\\w+ in {mode:?}");
+        assert_eq!(
+            ms(r"(?u)\d+", deva, mode),
+            vec![(0, 9)],
+            "(?u)\\d+ in {mode:?}"
+        );
+        assert_eq!(
+            ms(r"(?-u)\w+", "caf\u{e9}", mode),
+            vec![(0, 3)],
+            "(?-u)\\w+ in {mode:?}"
+        );
     }
     assert!(ms(r"\d+", deva, UnicodeMode::Default).is_empty());
     assert_eq!(ms(r"\d+", deva, UnicodeMode::Full), vec![(0, 9)]);
     assert!(ms(r"(?-u)\d+", deva, UnicodeMode::Full).is_empty());
     assert_eq!(ms(r"(?u).", "\u{e9}", UnicodeMode::Ascii), vec![(0, 2)]);
-    assert_eq!(ms(r"(?-u).", "\u{e9}", UnicodeMode::Full), vec![(0, 1), (1, 2)]);
-    assert_eq!(ms(r"(?u:\d)\d", "\u{967}1", UnicodeMode::Default), vec![(0, 4)]);
+    assert_eq!(
+        ms(r"(?-u).", "\u{e9}", UnicodeMode::Full),
+        vec![(0, 1), (1, 2)]
+    );
+    assert_eq!(
+        ms(r"(?u:\d)\d", "\u{967}1", UnicodeMode::Default),
+        vec![(0, 4)]
+    );
     assert!(ms(r"(?u:\d)\d", "\u{967}\u{967}", UnicodeMode::Default).is_empty());
-    assert_eq!(ms(r"(?u:\w)(?-u:\w)", "\u{e9}a", UnicodeMode::Default), vec![(0, 3)]);
+    assert_eq!(
+        ms(r"(?u:\w)(?-u:\w)", "\u{e9}a", UnicodeMode::Default),
+        vec![(0, 3)]
+    );
 }
 
 #[test]
@@ -1201,8 +1249,8 @@ fn hardened_word_boundary() {
 }
 
 #[test]
-fn hardened_literal_alt() {
-    run_file_hardened("literal_alt.toml");
+fn hardened_literal_union() {
+    run_file_hardened("literal_union.toml");
 }
 
 fn check_prefix_vs_disabled(pattern: &str, input: &[u8]) {
@@ -1228,7 +1276,7 @@ fn check_prefix_vs_disabled(pattern: &str, input: &[u8]) {
 }
 
 #[test]
-fn lookbehind_alternation_fwd_lb_prefix_vs_no_prefix() {
+fn lookbehind_union_fwd_lb_prefix_vs_no_prefix() {
     check_prefix_vs_disabled("(?<=bb|dd)(?:)*", b"db");
     check_prefix_vs_disabled("(?<=bb|dd)(?:)*", b"bd");
     check_prefix_vs_disabled("(?<=bb|dd)(?:)*", b"bb");
@@ -1241,7 +1289,11 @@ fn hardened_pathological() {
     let pattern = r".*[^A-Z]|[A-Z]";
     let input = "A".repeat(1000);
     let re_normal = Regex::new(pattern).unwrap();
-    let re_hardened = Regex::with_options(pattern, RegexOptions::default().hardening(resharp::HardeningMode::Always)).unwrap();
+    let re_hardened = Regex::with_options(
+        pattern,
+        RegexOptions::default().hardening(resharp::HardeningMode::Always),
+    )
+    .unwrap();
     assert_eq!(
         re_normal.find_all(input.as_bytes()).unwrap(),
         re_hardened.find_all(input.as_bytes()).unwrap(),
@@ -1316,7 +1368,11 @@ fn hardened_bounded_repeat_tail() {
             .map(|m| (m.start(), m.end()))
             .collect();
 
-        let re_u = Regex::with_options(pattern, RegexOptions::default().hardening(resharp::HardeningMode::Always)).unwrap();
+        let re_u = Regex::with_options(
+            pattern,
+            RegexOptions::default().hardening(resharp::HardeningMode::Always),
+        )
+        .unwrap();
         let got: Vec<(usize, usize)> = re_u
             .find_all(input.as_bytes())
             .unwrap()
@@ -1361,7 +1417,11 @@ fn range_prefix_correctness() {
     ];
     for p in &patterns {
         let re = Regex::new(p).unwrap();
-        let re_hardened = Regex::with_options(p, RegexOptions::default().hardening(resharp::HardeningMode::Always)).unwrap();
+        let re_hardened = Regex::with_options(
+            p,
+            RegexOptions::default().hardening(resharp::HardeningMode::Always),
+        )
+        .unwrap();
         for input in &inputs {
             let normal = re.find_all(input).unwrap();
             let hardened = re_hardened.find_all(input).unwrap();
@@ -1394,7 +1454,11 @@ fn range_prefix_random_haystack() {
             .collect();
         for p in &patterns {
             let re = Regex::new(p).unwrap();
-            let re_s = Regex::with_options(p, RegexOptions::default().hardening(resharp::HardeningMode::Always)).unwrap();
+            let re_s = Regex::with_options(
+                p,
+                RegexOptions::default().hardening(resharp::HardeningMode::Always),
+            )
+            .unwrap();
             let normal = re.find_all(&input).unwrap();
             let hardened = re_s.find_all(&input).unwrap();
             assert_eq!(
@@ -1457,7 +1521,7 @@ fn hardened_cross_validate_all_toml() {
         "find_anchored.toml",
         "accel_skip.toml",
         "word_boundary.toml",
-        "literal_alt.toml",
+        "literal_union.toml",
     ];
     let mut tested = 0;
     let mut activated = 0;
@@ -1623,7 +1687,7 @@ fn exotic_toml() {
 }
 
 #[test]
-fn alt_embedded_line_anchor_compiles_ok() {
+fn union_embedded_line_anchor_compiles_ok() {
     assert!(Regex::new(r"^a|^b").is_ok());
     assert!(Regex::new(r"^(ab)").is_ok());
 }
@@ -1689,7 +1753,11 @@ fn reject_lookahead_in_loop() {
 fn hardened_long_word() {
     let p = r"\b[a-z]{12,}\b";
     let input = b"!extraordinary";
-    let re_h = Regex::with_options(p, RegexOptions::default().hardening(resharp::HardeningMode::Always)).unwrap();
+    let re_h = Regex::with_options(
+        p,
+        RegexOptions::default().hardening(resharp::HardeningMode::Always),
+    )
+    .unwrap();
     let re_n = Regex::new(p).unwrap();
     let a = re_n.find_all(input).unwrap();
     let b = re_h.find_all(input).unwrap();
@@ -1729,7 +1797,10 @@ fn deep_concat_chain_compiles_on_a_small_stack() {
         })
         .unwrap()
         .join();
-    assert!(done.is_ok(), "deep concat chains must not overflow the stack");
+    assert!(
+        done.is_ok(),
+        "deep concat chains must not overflow the stack"
+    );
 }
 
 #[test]
@@ -1814,7 +1885,7 @@ fn max_depth_rejects_deep_nesting() {
 }
 
 #[test]
-fn alternation_prefix_soundness_bulk() {
+fn union_prefix_soundness_bulk() {
     use resharp::UnicodeMode;
     let mk = |p: &str| {
         let opts = RegexOptions::default().unicode(UnicodeMode::Javascript);
@@ -1982,8 +2053,8 @@ mod parser_size {
         for p in reject {
             assert!(Regex::new(p).is_err(), "expected error for {p:?}");
         }
-        let long_alt = format!("{}|{}", "a".repeat(5000), "b".repeat(5000));
-        assert!(Regex::new(&long_alt).is_err());
+        let long_union = format!("{}|{}", "a".repeat(5000), "b".repeat(5000));
+        assert!(Regex::new(&long_union).is_err());
         let accept = [
             "(?:a(?:b(?:c(?:FooBar){2}){2}){2}){2}",
             "a{100}",
@@ -1995,7 +2066,7 @@ mod parser_size {
     }
 
     #[test]
-    fn mixed_alt_and_intersection_top_level_matches_explicit_grouping() {
+    fn mixed_union_and_intersection_top_level_matches_explicit_grouping() {
         let cases = [
             ("^&|&$", "(?:^&)|(?:&$)"),
             (r"\s|&nbsp;", r"\s|(?:&nbsp;)"),
@@ -2058,7 +2129,11 @@ mod prefix_toml {
         for n in [100, 200] {
             let pattern = format!(r"\{{(?:abcdefghi){{{n},}}\}}");
             let (b, _) = make_prefix_sets(&pattern);
-            assert!(b.num_nodes() < 630 * n + 1000, "{pattern}: {} nodes", b.num_nodes());
+            assert!(
+                b.num_nodes() < 630 * n + 1000,
+                "{pattern}: {} nodes",
+                b.num_nodes()
+            );
         }
     }
 
@@ -2067,7 +2142,11 @@ mod prefix_toml {
         for n in [100, 120] {
             let pattern = format!(r"\{{(?:abcdefghijklmnop){{{n},}}\}}");
             let (b, _) = make_prefix_sets(&pattern);
-            assert!(b.num_nodes() < 1120 * n + 1000, "{pattern}: {} nodes", b.num_nodes());
+            assert!(
+                b.num_nodes() < 1120 * n + 1000,
+                "{pattern}: {} nodes",
+                b.num_nodes()
+            );
         }
     }
 
@@ -2242,9 +2321,13 @@ mod auto_harden {
         let content = std::fs::read_to_string(&path).unwrap();
         let file: AutoHardenFile = toml::from_str(&content).unwrap();
         for tc in file.test {
-            let re = Regex::new(&tc.pattern).unwrap_or_else(|_| panic!("file={},  pattern={:?}: compile failed",
-                path.display(),
-                tc.pattern));
+            let re = Regex::new(&tc.pattern).unwrap_or_else(|_| {
+                panic!(
+                    "file={},  pattern={:?}: compile failed",
+                    path.display(),
+                    tc.pattern
+                )
+            });
             assert_eq!(
                 re.is_hardened(),
                 tc.hardened,
@@ -2254,9 +2337,11 @@ mod auto_harden {
                 re.is_hardened()
             );
             if tc.hardened {
-                let hardened =
-                    Regex::with_options(&tc.pattern, RegexOptions::default().hardening(resharp::HardeningMode::Always))
-                        .unwrap();
+                let hardened = Regex::with_options(
+                    &tc.pattern,
+                    RegexOptions::default().hardening(resharp::HardeningMode::Always),
+                )
+                .unwrap();
                 let inputs: &[&[u8]] = &[b"", b"aaaaaaaa", b"abcdefg", b"|  |\n| a |\n|  |"];
                 for input in inputs {
                     assert_eq!(
@@ -2291,7 +2376,9 @@ mod hardening_mode {
         assert!(!hardened(
             RegexOptions::default().hardening(HardeningMode::Off)
         ));
-        assert!(hardened(RegexOptions::default().hardening(resharp::HardeningMode::Always)));
+        assert!(hardened(
+            RegexOptions::default().hardening(resharp::HardeningMode::Always)
+        ));
     }
 
     #[test]
@@ -2345,9 +2432,11 @@ mod quadratic {
             );
             match tc.kind {
                 QuadKind::Fwd => {
-                    let re =
-                        Regex::with_options(&tc.pattern, RegexOptions::default().hardening(resharp::HardeningMode::Always))
-                            .unwrap_or_else(|e| panic!("{}: compile failed: {e:?}", tc.name));
+                    let re = Regex::with_options(
+                        &tc.pattern,
+                        RegexOptions::default().hardening(resharp::HardeningMode::Always),
+                    )
+                    .unwrap_or_else(|e| panic!("{}: compile failed: {e:?}", tc.name));
                     assert!(
                         !re.has_fwd_prefix(),
                         "{}: pattern {:?} selected a forward prefix under hardening; \
@@ -2452,9 +2541,10 @@ mod quadratic {
             let _ = re.find_all(&hay).unwrap().len();
             t.elapsed().as_nanos().max(1)
         };
-        run(50_000);
-        let baseline = run(200_000);
-        let scaled = run(1_600_000);
+        run(100_000);
+        let best = |reps: usize| (0..3).map(|_| run(reps)).min().unwrap();
+        let baseline = best(400_000);
+        let scaled = best(3_200_000);
         let ratio = scaled as f64 / baseline as f64;
         assert!(
             ratio < 16.0,
@@ -2497,7 +2587,6 @@ mod quadratic {
             );
         }
     }
-
 }
 
 mod hardened_regressions {
@@ -2690,7 +2779,9 @@ fn suffix_anchored_is_match() {
 
 #[test]
 fn grouped_boundary_contradiction() {
-    if let Ok(re) = Regex::new(r"(\b)(\B)") { assert!(re.find_all(b"ab").unwrap().is_empty()) }
+    if let Ok(re) = Regex::new(r"(\b)(\B)") {
+        assert!(re.find_all(b"ab").unwrap().is_empty())
+    }
 }
 
 #[test]
@@ -3095,7 +3186,11 @@ fn lookahead_in_optional_with_surrounding_stars() {
 
 #[test]
 fn hardened_word_boundary_non_utf8_findall() {
-    assert!(Regex::with_options(r"\B|,", RegexOptions::default().hardening(resharp::HardeningMode::Always)).is_err());
+    assert!(Regex::with_options(
+        r"\B|,",
+        RegexOptions::default().hardening(resharp::HardeningMode::Always)
+    )
+    .is_err());
 }
 
 #[test]
@@ -3142,7 +3237,11 @@ fn leading_literal_prefers_fwd_over_convergence() {
              must pick a linear-safe prefix instead",
         );
     }
-    let no_conv: &[&str] = &[r"[^.!?:]+[.!?:]+", "\\s*([^=]+)=\"([^\"]*)\",?", r"[^\x08]\x08"];
+    let no_conv: &[&str] = &[
+        r"[^.!?:]+[.!?:]+",
+        "\\s*([^=]+)=\"([^\"]*)\",?",
+        r"[^\x08]\x08",
+    ];
     for p in no_conv {
         let opts = RegexOptions::default().unicode(UnicodeMode::Javascript);
         let re = Regex::with_options(p, opts).unwrap();
@@ -3338,7 +3437,11 @@ fn bounded_matches_general_path_differential() {
     let alphabet = b"abc";
     for pat in pats {
         let bounded = Regex::new(pat).unwrap();
-        let general = Regex::with_options(pat, RegexOptions::default().hardening(resharp::HardeningMode::Always)).unwrap();
+        let general = Regex::with_options(
+            pat,
+            RegexOptions::default().hardening(resharp::HardeningMode::Always),
+        )
+        .unwrap();
         for n in 0u32..=6 {
             for code in 0..3usize.pow(n) {
                 let mut s = String::new();
@@ -3561,7 +3664,7 @@ fn multi_byte_run_convergence_matches_fancy_regex() {
 }
 
 #[test]
-fn plus_of_end_anchored_alts_is_end_anchored() {
+fn plus_of_end_anchored_unions_is_end_anchored() {
     let re = Regex::new(r"(/\z|\\\z)+").unwrap();
     assert_eq!(re.find_all_kind_name(), "EndAnchored");
     let cases: &[(&str, &[[usize; 2]])] = &[
@@ -3793,9 +3896,11 @@ fn default_and_hardened_find_all_agree_lookaround() {
     ];
     for (pat, hay) in cases {
         let def = resharp::Regex::new(pat).unwrap();
-        let hard =
-            resharp::Regex::with_options(pat, resharp::RegexOptions::default().hardening(resharp::HardeningMode::Always))
-                .unwrap();
+        let hard = resharp::Regex::with_options(
+            pat,
+            resharp::RegexOptions::default().hardening(resharp::HardeningMode::Always),
+        )
+        .unwrap();
         let def_ms = def.find_all(hay).unwrap();
         let hard_ms = hard.find_all(hay).unwrap();
         assert_eq!(
@@ -3820,13 +3925,15 @@ fn compile_wildcard_literal_wildcard_terminates() {
 }
 
 #[test]
-fn default_and_hardened_find_all_agree_alternation() {
+fn default_and_hardened_find_all_agree_union() {
     let cases: &[(&str, &[u8])] = &[(r"(?<=^)~(0+)", b"\n"), (r"(?<=^)~(0+)", b"0\n")];
     for (pat, hay) in cases {
         let def = resharp::Regex::new(pat).unwrap();
-        let hard =
-            resharp::Regex::with_options(pat, resharp::RegexOptions::default().hardening(resharp::HardeningMode::Always))
-                .unwrap();
+        let hard = resharp::Regex::with_options(
+            pat,
+            resharp::RegexOptions::default().hardening(resharp::HardeningMode::Always),
+        )
+        .unwrap();
         let def_ms = def.find_all(hay).unwrap();
         let hard_ms = hard.find_all(hay).unwrap();
         assert_eq!(
@@ -3847,8 +3954,11 @@ fn find_all_lb_prefix_keeps_offset1_zero_width() {
             .collect()
     };
     let def = resharp::Regex::new("^$").unwrap();
-    let hard = resharp::Regex::with_options("^$", resharp::RegexOptions::default().hardening(resharp::HardeningMode::Always))
-        .unwrap();
+    let hard = resharp::Regex::with_options(
+        "^$",
+        resharp::RegexOptions::default().hardening(resharp::HardeningMode::Always),
+    )
+    .unwrap();
     let def_spans = spans(&def);
     let hard_spans = spans(&hard);
     assert_eq!(
@@ -4001,9 +4111,11 @@ fn is_match_findall_agree_complement_end_anchor() {
 fn find_all_anchor_in_consumed_region() {
     let spans = |pat: &str, hay: &[u8]| -> Vec<(usize, usize)> {
         let def = resharp::Regex::new(pat).unwrap();
-        let hard =
-            resharp::Regex::with_options(pat, resharp::RegexOptions::default().hardening(resharp::HardeningMode::Always))
-                .unwrap();
+        let hard = resharp::Regex::with_options(
+            pat,
+            resharp::RegexOptions::default().hardening(resharp::HardeningMode::Always),
+        )
+        .unwrap();
         let d: Vec<(usize, usize)> = def
             .find_all(hay)
             .unwrap()
@@ -4387,10 +4499,7 @@ fn find_anchored_respects_leading_assertion_at_begin() {
 #[test]
 fn end_before_begin_anchor_matches_empty_string() {
     let re = Regex::new(r"\z\A").unwrap();
-    assert!(
-        re.is_match(b"").unwrap(),
-        "\\z\\A must match empty string"
-    );
+    assert!(re.is_match(b"").unwrap(), "\\z\\A must match empty string");
     assert!(
         !re.is_match(b"x").unwrap(),
         "\\z\\A must not match non-empty"
@@ -4415,7 +4524,11 @@ fn end_before_begin_anchor_does_not_scan_whole_input() {
     let re = Regex::new(r"\z\A").unwrap();
     let hay = vec![b'a'; 200_000];
     assert_eq!(re.find_all(&hay).unwrap().len(), 0);
-    assert_eq!(re.find_all_kind_name(), "Anchored", "\\z\\A must be a single forward scan from byte 0");
+    assert_eq!(
+        re.find_all_kind_name(),
+        "Anchored",
+        "\\z\\A must be a single forward scan from byte 0"
+    );
 }
 
 #[test]
@@ -4507,22 +4620,62 @@ fn end_anchored_short_circuits() {
 
 #[test]
 fn ascii_word_boundary_literal_is_match() {
-    let re = Regex::with_options(r"\bxml\b", RegexOptions::default().unicode(resharp::UnicodeMode::Ascii).multiline(false)).unwrap();
-    for (input, expected) in [("", false), ("xml", true), (" xml ", true), ("!xml!", true), ("éxmlé", true), ("_xml", false), ("xml2", false), ("not here", false), ("xmlxml xml", true)] {
-        assert_eq!(re.is_match(input.as_bytes()).unwrap(), expected, "{input:?}");
-        assert_eq!(!re.find_all(input.as_bytes()).unwrap().is_empty(), expected, "{input:?}");
+    let re = Regex::with_options(
+        r"\bxml\b",
+        RegexOptions::default()
+            .unicode(resharp::UnicodeMode::Ascii)
+            .multiline(false),
+    )
+    .unwrap();
+    for (input, expected) in [
+        ("", false),
+        ("xml", true),
+        (" xml ", true),
+        ("!xml!", true),
+        ("éxmlé", true),
+        ("_xml", false),
+        ("xml2", false),
+        ("not here", false),
+        ("xmlxml xml", true),
+    ] {
+        assert_eq!(
+            re.is_match(input.as_bytes()).unwrap(),
+            expected,
+            "{input:?}"
+        );
+        assert_eq!(
+            !re.find_all(input.as_bytes()).unwrap().is_empty(),
+            expected,
+            "{input:?}"
+        );
     }
 }
 
 #[test]
 fn lookbehind_literal_contains_matches_find_all() {
-    for pattern in [r"\bxml\b", r"\bxml(?=x)", r"(?<=a)xml", r"(?<!a)xml", r"(?<!a)xml$"] {
-        let re = Regex::with_options(pattern, RegexOptions::default().unicode(resharp::UnicodeMode::Ascii).multiline(false)).unwrap();
+    for pattern in [
+        r"\bxml\b",
+        r"\bxml(?=x)",
+        r"(?<=a)xml",
+        r"(?<!a)xml",
+        r"(?<!a)xml$",
+    ] {
+        let re = Regex::with_options(
+            pattern,
+            RegexOptions::default()
+                .unicode(resharp::UnicodeMode::Ascii)
+                .multiline(false),
+        )
+        .unwrap();
         for left in ["", "a", "!", "é", "xm"] {
             for middle in ["", "xml", "xmlxml", "xmx"] {
                 for right in ["", "a", "x", "!", "é"] {
                     let input = format!("{left}{middle}{right}");
-                    assert_eq!(re.is_match(input.as_bytes()).unwrap(), !re.find_all(input.as_bytes()).unwrap().is_empty(), "{pattern} {input:?}");
+                    assert_eq!(
+                        re.is_match(input.as_bytes()).unwrap(),
+                        !re.find_all(input.as_bytes()).unwrap().is_empty(),
+                        "{pattern} {input:?}"
+                    );
                 }
             }
         }
@@ -4538,8 +4691,20 @@ fn single_byte_literal_scan_matches_naive_at_every_length() {
                 .map(|i| match pattern {
                     0 => b'a',
                     1 => b';',
-                    2 => if i % 37 == 0 { b';' } else { b'a' },
-                    _ => if i == len - 1 || i == 0 || i == 127 || i == 128 { b';' } else { b'a' },
+                    2 => {
+                        if i % 37 == 0 {
+                            b';'
+                        } else {
+                            b'a'
+                        }
+                    }
+                    _ => {
+                        if i == len - 1 || i == 0 || i == 127 || i == 128 {
+                            b';'
+                        } else {
+                            b'a'
+                        }
+                    }
                 })
                 .collect();
             let expected: Vec<(usize, usize)> = hay
@@ -4548,9 +4713,18 @@ fn single_byte_literal_scan_matches_naive_at_every_length() {
                 .filter(|(_, &b)| b == b';')
                 .map(|(i, _)| (i, i + 1))
                 .collect();
-            let got: Vec<(usize, usize)> = re.find_all(&hay).unwrap().iter().map(|m| (m.start, m.end)).collect();
+            let got: Vec<(usize, usize)> = re
+                .find_all(&hay)
+                .unwrap()
+                .iter()
+                .map(|m| (m.start, m.end))
+                .collect();
             assert_eq!(got, expected, "len {len} pattern {pattern}");
-            assert_eq!(re.is_match(&hay).unwrap(), !expected.is_empty(), "len {len} pattern {pattern}");
+            assert_eq!(
+                re.is_match(&hay).unwrap(),
+                !expected.is_empty(),
+                "len {len} pattern {pattern}"
+            );
         }
     }
 }
@@ -4565,7 +4739,9 @@ fn multi_byte_literal_scan_matches_naive_at_every_length() {
                 let mut hay = vec![b'a'; len];
                 let starts: Vec<usize> = match shape {
                     0 => vec![],
-                    1 => (0..len.saturating_sub(nb.len() - 1)).step_by(nb.len()).collect(),
+                    1 => (0..len.saturating_sub(nb.len() - 1))
+                        .step_by(nb.len())
+                        .collect(),
                     2 => (0..len.saturating_sub(nb.len() - 1)).step_by(41).collect(),
                     _ => [0, 63, 64, 127, 128, 129, len.wrapping_sub(nb.len())]
                         .into_iter()
@@ -4581,9 +4757,18 @@ fn multi_byte_literal_scan_matches_naive_at_every_length() {
                         last_end = p + nb.len();
                     }
                 }
-                let got: Vec<(usize, usize)> = re.find_all(&hay).unwrap().iter().map(|m| (m.start, m.end)).collect();
+                let got: Vec<(usize, usize)> = re
+                    .find_all(&hay)
+                    .unwrap()
+                    .iter()
+                    .map(|m| (m.start, m.end))
+                    .collect();
                 assert_eq!(got, expected, "{needle} len {len} shape {shape}");
-                assert_eq!(re.is_match(&hay).unwrap(), !expected.is_empty(), "{needle} len {len} shape {shape}");
+                assert_eq!(
+                    re.is_match(&hay).unwrap(),
+                    !expected.is_empty(),
+                    "{needle} len {len} shape {shape}"
+                );
             }
         }
     }
@@ -4614,7 +4799,12 @@ fn range_prefix_has_no_bytes() {
 
 #[test]
 fn two_byte_literal_uses_literal_prefix() {
-    for (pattern, kind) in [("qu", ("Literal", 2)), ("zz", ("Literal", 2)), ("  ", ("Literal", 2)), ("qu[a-z]+", ("Literal", 2))] {
+    for (pattern, kind) in [
+        ("qu", ("Literal", 2)),
+        ("zz", ("Literal", 2)),
+        ("  ", ("Literal", 2)),
+        ("qu[a-z]+", ("Literal", 2)),
+    ] {
         let re = Regex::with_options(pattern, RegexOptions::default().multiline(false)).unwrap();
         assert_eq!(re.fwd_prefix_kind(), Some(kind), "{pattern}");
     }
@@ -4626,9 +4816,20 @@ fn single_byte_literal_prefix_matches() {
         let re = Regex::with_options(pattern, RegexOptions::default().multiline(false)).unwrap();
         assert_eq!(re.fwd_prefix_kind(), Some(("Literal", 1)), "{pattern}");
         for (input, expected) in [("", false), ("abc", false), (";", true), ("abc;def", true)] {
-            assert_eq!(re.is_match(input.as_bytes()).unwrap(), expected, "{pattern} {input:?}");
+            assert_eq!(
+                re.is_match(input.as_bytes()).unwrap(),
+                expected,
+                "{pattern} {input:?}"
+            );
         }
-        assert_eq!(re.find_all(b";;x;").unwrap().iter().map(|m| (m.start, m.end)).collect::<Vec<_>>(), vec![(0, 1), (1, 2), (3, 4)]);
+        assert_eq!(
+            re.find_all(b";;x;")
+                .unwrap()
+                .iter()
+                .map(|m| (m.start, m.end))
+                .collect::<Vec<_>>(),
+            vec![(0, 1), (1, 2), (3, 4)]
+        );
     }
     for (pattern, input, expected) in [
         (";(?=x)", ";x", true),
@@ -4641,29 +4842,60 @@ fn single_byte_literal_prefix_matches() {
         (";[xy]", ";z", false),
     ] {
         let re = Regex::with_options(pattern, RegexOptions::default().multiline(false)).unwrap();
-        assert_eq!(re.is_match(input.as_bytes()).unwrap(), expected, "{pattern} {input:?}");
-        assert_eq!(!re.find_all(input.as_bytes()).unwrap().is_empty(), expected, "{pattern} {input:?}");
+        assert_eq!(
+            re.is_match(input.as_bytes()).unwrap(),
+            expected,
+            "{pattern} {input:?}"
+        );
+        assert_eq!(
+            !re.find_all(input.as_bytes()).unwrap().is_empty(),
+            expected,
+            "{pattern} {input:?}"
+        );
     }
 }
 
 #[test]
 fn anchored_is_match_early_exit() {
     let patterns = [
-        r"^a+", r"^a+b?", r"^a+$", r"^a*", r"^a?b", r"^a\b", r"^a\B",
-        r"^a(?=b)", r"^a(?!b)", r"^(a|ab)$", r"^(a$|ab)", r"^a(?=b$)",
-        r"^true$", r"^ab$", r"^a$|^b$", r"^a(?=b$)|^ab$", r"^a.*$",
+        r"^a+",
+        r"^a+b?",
+        r"^a+$",
+        r"^a*",
+        r"^a?b",
+        r"^a\b",
+        r"^a\B",
+        r"^a(?=b)",
+        r"^a(?!b)",
+        r"^(a|ab)$",
+        r"^(a$|ab)",
+        r"^a(?=b$)",
+        r"^true$",
+        r"^ab$",
+        r"^a$|^b$",
+        r"^a(?=b$)|^ab$",
+        r"^a.*$",
     ];
-    let inputs = ["", "a", "b", "aa", "ab", "abc", "a ", "a\n", "aab", "abx", "zab", "true", "truex"];
+    let inputs = [
+        "", "a", "b", "aa", "ab", "abc", "a ", "a\n", "aab", "abx", "zab", "true", "truex",
+    ];
     for pattern in patterns {
         let re = Regex::with_options(
             pattern,
-            RegexOptions::default().unicode(resharp::UnicodeMode::Ascii).multiline(false),
-        ).unwrap();
+            RegexOptions::default()
+                .unicode(resharp::UnicodeMode::Ascii)
+                .multiline(false),
+        )
+        .unwrap();
         assert_eq!(re.find_all_kind_name(), "Anchored", "pattern={pattern}");
         for input in inputs {
             let input = input.as_bytes();
             let expected = re.find_anchored(input).unwrap().is_some();
-            assert_eq!(re.is_match(input).unwrap(), expected, "pattern={pattern} input={input:?}");
+            assert_eq!(
+                re.is_match(input).unwrap(),
+                expected,
+                "pattern={pattern} input={input:?}"
+            );
         }
     }
 }
@@ -4671,25 +4903,68 @@ fn anchored_is_match_early_exit() {
 #[test]
 fn end_anchored_is_match_early_exit() {
     for (pattern, cases) in [
-        (r"[^.]+$", vec![("", false), (".", false), ("abc", true), ("abc.", false), (".x", true)]),
-        (r"a?b+$", vec![("", false), ("a", false), ("b", true), ("aaab", true), ("bbx", false)]),
-        (r"\bcat$", vec![("cat", true), ("a cat", true), ("scat", false), ("cat!", false)]),
+        (
+            r"[^.]+$",
+            vec![
+                ("", false),
+                (".", false),
+                ("abc", true),
+                ("abc.", false),
+                (".x", true),
+            ],
+        ),
+        (
+            r"a?b+$",
+            vec![
+                ("", false),
+                ("a", false),
+                ("b", true),
+                ("aaab", true),
+                ("bbx", false),
+            ],
+        ),
+        (
+            r"\bcat$",
+            vec![
+                ("cat", true),
+                ("a cat", true),
+                ("scat", false),
+                ("cat!", false),
+            ],
+        ),
         (r"a*$", vec![("", true), ("b", true), ("aaa", true)]),
-        (r"^ab+$", vec![("ab", true), ("abb", true), ("zabb", false), ("a", false)]),
+        (
+            r"^ab+$",
+            vec![("ab", true), ("abb", true), ("zabb", false), ("a", false)],
+        ),
     ] {
-        let re = Regex::with_options(pattern, RegexOptions::default().unicode(resharp::UnicodeMode::Ascii).multiline(false)).unwrap();
+        let re = Regex::with_options(
+            pattern,
+            RegexOptions::default()
+                .unicode(resharp::UnicodeMode::Ascii)
+                .multiline(false),
+        )
+        .unwrap();
         if !pattern.starts_with('^') && pattern != r"a*$" {
             assert_eq!(re.find_all_kind_name(), "EndAnchored", "pattern={pattern}");
         }
         for (input, expected) in cases {
-            assert_eq!(re.is_match(input.as_bytes()).unwrap(), expected, "pattern={pattern} input={input:?}");
-            assert_eq!(!re.find_all(input.as_bytes()).unwrap().is_empty(), expected, "pattern={pattern} input={input:?}");
+            assert_eq!(
+                re.is_match(input.as_bytes()).unwrap(),
+                expected,
+                "pattern={pattern} input={input:?}"
+            );
+            assert_eq!(
+                !re.find_all(input.as_bytes()).unwrap().is_empty(),
+                expected,
+                "pattern={pattern} input={input:?}"
+            );
         }
     }
 }
 
 #[test]
-fn end_anchored_alternation_hoist() {
+fn end_anchored_union_hoist() {
     for pat in ["es\\z|s\\z", ".com\\z|.net\\z|.org\\z", "a\\z|b\\z"] {
         let re = Regex::with_options(pat, RegexOptions::default().multiline(false)).unwrap();
         assert_eq!(re.find_all_kind_name(), "EndAnchored", "pattern {pat}");
@@ -5039,7 +5314,10 @@ fn disable_prefixes_also_disables_bounded() {
     let pat = r"[^\n\r]{0,10}";
     let normal = Regex::with_options(pat, RegexOptions::default()).unwrap();
     assert_eq!(normal.find_all_kind_name(), "Bounded", "pat={pat}");
-    let opts = RegexOptions { disable_prefixes: true, ..RegexOptions::default() };
+    let opts = RegexOptions {
+        disable_prefixes: true,
+        ..RegexOptions::default()
+    };
     let disabled = Regex::with_options(pat, opts).unwrap();
     assert_ne!(disabled.find_all_kind_name(), "Bounded", "pat={pat}");
     let hay = b"abcdefghijklmnop";
@@ -5051,7 +5329,7 @@ fn disable_prefixes_also_disables_bounded() {
 }
 
 #[test]
-fn bounded_range_with_nullable_alt_no_overrun() {
+fn bounded_range_with_nullable_union_no_overrun() {
     use resharp::{RegexOptions, UnicodeMode};
     let cases: &[(&str, &str, &[(usize, usize)])] = &[
         (
@@ -5080,7 +5358,7 @@ fn bounded_range_with_nullable_alt_no_overrun() {
 }
 
 #[test]
-fn zero_width_lookaround_alternation_no_double_count() {
+fn zero_width_lookaround_union_no_double_count() {
     use resharp::{RegexOptions, UnicodeMode};
     let opts = RegexOptions::default().unicode(UnicodeMode::Javascript);
     let re = Regex::with_options("(?=[a-zA-Z])|(?<=[a-zA-Z])", opts).unwrap();
@@ -6459,7 +6737,7 @@ fn bounded_repeat_with_variance_of_a_lookahead_fused_with_a_trailing_optional_at
                 Err(e) => e,
             };
             assert!(
-                format!("{err:?}").contains("UnsupportedResharpRegex"),
+                err.to_string().contains("variable-count repeat of a lookaround"),
                 "mode={mode:?} pat={pat:?}: got {err:?}"
             );
         }
@@ -6593,7 +6871,11 @@ fn optional_atom_then_two_unbounded_plus_finds_leftmost_via_backoff() {
 #[test]
 fn convergence_prefix_hardened_no_quadratic() {
     use resharp::{Regex, RegexOptions};
-    let re = Regex::with_options("x[ax]*c", RegexOptions::default().hardening(resharp::HardeningMode::Always)).unwrap();
+    let re = Regex::with_options(
+        "x[ax]*c",
+        RegexOptions::default().hardening(resharp::HardeningMode::Always),
+    )
+    .unwrap();
     assert!(re.is_hardened());
 
     let small = "x".repeat(8_000_000).into_bytes();
@@ -6622,7 +6904,11 @@ fn convergence_prefix_hardened_no_quadratic() {
 #[test]
 fn hardened_trailing_dotstar_after_dangerous_prefix_no_quadratic() {
     use resharp::{Regex, RegexOptions};
-    let re = Regex::with_options("x[ax]*c(.|\n)*", RegexOptions::default().hardening(resharp::HardeningMode::Always)).unwrap();
+    let re = Regex::with_options(
+        "x[ax]*c(.|\n)*",
+        RegexOptions::default().hardening(resharp::HardeningMode::Always),
+    )
+    .unwrap();
     assert!(re.is_hardened());
 
     let small = "x".repeat(8_000_000).into_bytes();
@@ -6654,7 +6940,9 @@ fn convergence_reverse_pass_no_quadratic_full_unicode() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let re = Regex::with_options(
         r"[^a]*a.{1,4}b.+",
-        RegexOptions::default().hardening(resharp::HardeningMode::Always).unicode(UnicodeMode::Full),
+        RegexOptions::default()
+            .hardening(resharp::HardeningMode::Always)
+            .unicode(UnicodeMode::Full),
     )
     .unwrap();
     assert_eq!(re.prefix_kind_name(), Some("Convergence"));
@@ -6724,10 +7012,7 @@ fn named_capture_around_lookbehind_before_a_caret_false_match() {
         (r"(?P<g0>(?<=b))\A^b", b"bb"),
         (r"(?P<g0>(?<=b))\A(?P<g1>^.*)", b"b"),
         (r"(?P<g0>(?<=b))\A(?P<g1>^b)", b"b"),
-        (
-            r"(?P<g0>(?<=:+[-]{2,2}))\A\A(?P<g1>^.*)",
-            b"bccc-cbb:..",
-        ),
+        (r"(?P<g0>(?<=:+[-]{2,2}))\A\A(?P<g1>^.*)", b"bccc-cbb:.."),
         (r"(?P<g0>(?<=:--))\A(?P<g1>^.*)", b"bccc-cbb:.."),
     ];
     for &(p, inp) in cases {
@@ -6767,7 +7052,7 @@ fn unicode_mode_must_not_change_capture_spans_on_ascii_input() {
             let caps = re
                 .captures_all(inp)
                 .unwrap_or_else(|e| panic!("captures_all {p} ({mode:?}) on {inp:?}: {e}"));
-            let spans = caps.first().map(|c| c.spans().to_vec());
+            let spans = caps.get(0).map(|c| c.spans().to_vec());
             results.push((mode, spans));
         }
         let (first_mode, first_spans) = &results[0];
@@ -6781,7 +7066,7 @@ fn unicode_mode_must_not_change_capture_spans_on_ascii_input() {
 }
 
 #[test]
-fn outer_lookahead_wrapping_literal_then_nested_lookahead_alt_z_matches_in_all_modes() {
+fn outer_lookahead_wrapping_literal_then_nested_lookahead_union_z_matches_in_all_modes() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let modes = [
         UnicodeMode::Ascii,
@@ -6826,9 +7111,8 @@ fn implicit_captures_rejects_same_patterns_as_explicit_named_captures() {
     }
 }
 
-
 #[test]
-fn alternation_branch_credit_with_disjoint_tags_is_unicode_mode_independent() {
+fn union_branch_credit_with_disjoint_tags_is_unicode_mode_independent() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let modes = [
         UnicodeMode::Ascii,
@@ -6869,7 +7153,12 @@ fn alternation_branch_credit_with_disjoint_tags_is_unicode_mode_independent() {
 #[test]
 fn repro_capture_loses_trailing_atom_before_neg_lookahead() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let cases: &[(&str, &[u8])] = &[
         (r"(?P<g0>(?:b|a{0,2}).)(?!x)", b"bc"),
         (r"(?P<g0>(?:b|a*).)(?!x)", b"bc"),
@@ -6881,9 +7170,13 @@ fn repro_capture_loses_trailing_atom_before_neg_lookahead() {
             let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
             let all = re.find_all(inp).unwrap();
             let caps = re.captures_all(inp).unwrap();
-            assert_eq!(all[0].end, inp.len(), "{p} on {inp:?} ({mode:?}): whole match must span the input");
             assert_eq!(
-                caps[0].spans()[1],
+                all[0].end,
+                inp.len(),
+                "{p} on {inp:?} ({mode:?}): whole match must span the input"
+            );
+            assert_eq!(
+                caps.get(0).unwrap().spans()[1],
                 Some((0, inp.len())),
                 "{p} on {inp:?} ({mode:?}): g0 must span the whole match like find_all does: {caps:?}"
             );
@@ -6896,21 +7189,26 @@ fn isolation_boundary_cases_still_correct() {
     use resharp::Regex;
     let re = Regex::new(r"(?P<g0>(?:b|a?).)(?!x)").unwrap();
     let caps = re.captures_all(b"bc").unwrap();
-    assert_eq!(caps[0].spans()[1], Some((0, 2)));
+    assert_eq!(caps.get(0).unwrap().spans()[1], Some((0, 2)));
 
     let re = Regex::new(r"(?P<g0>(?:b|a{0,2})c)(?!x)").unwrap();
     let caps = re.captures_all(b"bc").unwrap();
-    assert_eq!(caps[0].spans()[1], Some((0, 2)));
+    assert_eq!(caps.get(0).unwrap().spans()[1], Some((0, 2)));
 
     let re = Regex::new(r"(?P<g0>(?:b|a{0,2}).)(?=y)").unwrap();
     let caps = re.captures_all(b"bxy").unwrap();
-    assert_eq!(caps[0].spans()[1], Some((0, 2)));
+    assert_eq!(caps.get(0).unwrap().spans()[1], Some((0, 2)));
 }
 
 #[test]
 fn unsatisfiable_lookahead_branch_is_pruned_regardless_of_unicode_mode() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let cases: &[(&str, &[u8], &[(usize, usize)])] = &[
         (r".?(?=(?:\z|(?=b)[^b]))", b"b", &[(0, 1), (1, 1)]),
         (r".?(?=\z|(?=b)[^b])", b"b", &[(0, 1), (1, 1)]),
@@ -6932,9 +7230,14 @@ fn unsatisfiable_lookahead_branch_is_pruned_regardless_of_unicode_mode() {
 }
 
 #[test]
-fn zero_width_lookahead_alternative_participates_past_an_unrelated_dead_sibling_branch() {
+fn zero_width_lookahead_union_arm_participates_past_an_unrelated_dead_sibling_branch() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let cases: &[(&str, &[u8])] = &[
         (r"(?:.|(?:[^cb]{2}|(?P<g1>(?=a+))))?.+", b"ac"),
         (r"(?:.|[^cb]{2}|(?P<g1>(?=a+)))?.+", b"ac"),
@@ -6948,25 +7251,36 @@ fn zero_width_lookahead_alternative_participates_past_an_unrelated_dead_sibling_
             let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(inp).unwrap();
             assert_eq!(
-                caps[0].spans()[1],
+                caps.get(0).unwrap().spans()[1],
                 Some((0, 0)),
                 "{p} on {inp:?} ({mode:?}): g1 must participate - the `.`/`[^cb]{{2}}` sibling \
                  arm either is dead on this input or ties on total length only via \
                  arm-order-dependent backtracking (glibc/fancy-regex flip their answer under \
                  arm-swap for this exact shape, disqualifying them as oracles here); the original \
                  expectation (decline) was based on V8's zero-width-iteration guard; got {:?}",
-                caps[0].spans()
+                caps.get(0).unwrap().spans()
             );
         }
     }
 }
 
 #[test]
-fn zero_width_lookahead_capture_tied_against_class_branch_participates_regardless_of_unicode_mode() {
+fn zero_width_lookahead_capture_tied_against_class_branch_participates_regardless_of_unicode_mode()
+{
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let cases: &[(&str, &[u8], (usize, usize), (usize, usize))] = &[
-        (r"-+(?:(?P<g0>(?!b{3}))|[^:a]*.[^b.]+-+)?.", b"-ba", (0, 2), (1, 1)),
+        (
+            r"-+(?:(?P<g0>(?!b{3}))|[^:a]*.[^b.]+-+)?.",
+            b"-ba",
+            (0, 2),
+            (1, 1),
+        ),
         (r"(?P<g1>(?![^a].))?[^a]", b"b", (0, 1), (0, 0)),
     ];
     for &(p, inp, overall, group) in cases {
@@ -6974,7 +7288,7 @@ fn zero_width_lookahead_capture_tied_against_class_branch_participates_regardles
             let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(inp).unwrap();
             assert_eq!(
-                caps[0].spans(),
+                caps.get(0).unwrap().spans(),
                 &[Some(overall), Some(group)],
                 "{p:?} on {inp:?} ({mode:?}): expected group to participate consistently across \
                  modes (the sibling class-branch arm is either dead on this input or a bare \
@@ -6987,9 +7301,15 @@ fn zero_width_lookahead_capture_tied_against_class_branch_participates_regardles
 }
 
 #[test]
-fn optional_prefix_before_negative_lookahead_capture_participates_consistently_across_unicode_modes() {
+fn optional_prefix_before_negative_lookahead_capture_participates_consistently_across_unicode_modes(
+) {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let cases: &[&str] = &[
         r"(?:.(?=[^b])|a?(?P<g1>(?!.a)))?bb",
         r"(?:.(?=[^b])|(?P<g1>(?!.a)))?bb",
@@ -6999,7 +7319,7 @@ fn optional_prefix_before_negative_lookahead_capture_participates_consistently_a
             let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(b"bb").unwrap();
             assert_eq!(
-                caps[0].spans(),
+                caps.get(0).unwrap().spans(),
                 &[Some((0, 2)), Some((0, 0))],
                 "{p:?} on \"bb\" ({mode:?}): expected g1 to participate consistently across modes \
                  (corrected in an earlier fix: glibc regexec and fancy-regex both agree \
@@ -7015,7 +7335,12 @@ fn optional_prefix_before_negative_lookahead_capture_participates_consistently_a
 #[test]
 fn unsatisfiable_lookbehind_with_a_anchor_never_matches_regardless_of_unicode_mode() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let p = r"(?P<g0>(?<=.\A))(?<!\Bc)\.a";
     for mode in modes {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
@@ -7030,14 +7355,22 @@ fn unsatisfiable_lookbehind_with_a_anchor_never_matches_regardless_of_unicode_mo
 #[test]
 fn negative_lookahead_capture_at_non_zero_search_start_participates_regardless_of_unicode_mode() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let p = r"[^.a](?:(?P<g1>\..{2}-?)?(?P<g2>(?!b+c))b?|.{1})?.{2}";
     for mode in modes {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"b-.ccbbbb").unwrap();
         assert_eq!(
             caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>(),
-            vec![vec![Some((0, 4)), None, Some((1, 1))], vec![Some((4, 8)), None, Some((5, 5))]],
+            vec![
+                vec![Some((0, 4)), None, Some((1, 1))],
+                vec![Some((4, 8)), None, Some((5, 5))]
+            ],
             "{p:?} on \"b-.ccbbbb\" ({mode:?}): g2 must participate at the same offset in BOTH \
              matches - (1,1) and (5,5) - consistently across modes. g1's arm cannot match at \
              either offset, so g1 stays None."
@@ -7048,7 +7381,12 @@ fn negative_lookahead_capture_at_non_zero_search_start_participates_regardless_o
 #[test]
 fn negative_lookahead_capture_at_nonzero_search_start_participates_consistently() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let p = r"(?P<g2>(?:a?(?P<g0>(?=.))|(?P<g1>(?![^b])))?).{2,3}(?P<g3>ca*)?";
     for mode in modes {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
@@ -7072,17 +7410,27 @@ fn negative_lookahead_capture_at_nonzero_search_start_participates_consistently(
 #[test]
 fn declined_leading_optional_does_not_poison_a_later_optional_capture() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let cases: [(&str, &[u8], usize, &[Option<(usize, usize)>]); 2] = [
         (r"b?a(?P<g0>.)?b?", b"ab", 0, &[Some((0, 2)), Some((1, 2))]),
-        (r"a?(?P<g0>[.a])?.?[^.]*", b".a.-c.", 0, &[Some((0, 2)), Some((0, 1))]),
+        (
+            r"a?(?P<g0>[.a])?.?[^.]*",
+            b".a.-c.",
+            0,
+            &[Some((0, 2)), Some((0, 1))],
+        ),
     ];
     for (p, hay, idx, expected) in cases {
         for mode in modes {
             let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(hay).unwrap();
             assert_eq!(
-                caps[idx].spans(),
+                caps.get(idx).unwrap().spans(),
                 expected,
                 "{p:?} on {:?} ({mode:?}): a declined leading optional atom must not make a later \
                  optional capturing group wrongly decline too",
@@ -7098,7 +7446,7 @@ fn directly_adjacent_bounded_optional_claims_its_own_byte() {
     let re = Regex::new(r":?(?P<g0>:)?").unwrap();
     let caps = re.captures_all(b"-:").unwrap();
     assert_eq!(
-        caps[1].spans(),
+        caps.get(1).unwrap().spans(),
         &[Some((1, 2)), None],
         "the leading `:?` should claim the tied byte, not the trailing optional capture"
     );
@@ -7110,7 +7458,7 @@ fn optional_capture_does_not_lose_a_tied_byte_to_a_later_bounded_optional_atom()
     let re = Regex::new(r"b*(?P<g0>.{1})?\.*:?").unwrap();
     let caps = re.captures_all(b"bba-bb:acb..").unwrap();
     assert_eq!(
-        caps[2].spans(),
+        caps.get(2).unwrap().spans(),
         &[Some((4, 7)), Some((6, 7))],
         "g0 should claim the tied ':' byte rather than the trailing bare `:?`"
     );
@@ -7119,43 +7467,89 @@ fn optional_capture_does_not_lose_a_tied_byte_to_a_later_bounded_optional_atom()
 #[test]
 fn optional_capture_with_bounded_range_body_after_mandatory_or_declined_quantifier() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
-        let re = Regex::with_options(r"a+(?P<g0>.)?.{2,5}", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(r"a+(?P<g0>.)?.{2,5}", RegexOptions::default().unicode(mode))
+            .unwrap();
         let caps = re.captures_all(b"abbb").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 4)), Some((1, 2))], "repro1 ({mode:?})");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((0, 4)), Some((1, 2))],
+            "repro1 ({mode:?})"
+        );
 
-        let re = Regex::with_options(r"a+(?P<g0>.{1,3})?.{2,5}", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r"a+(?P<g0>.{1,3})?.{2,5}",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"abbb").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 4)), Some((1, 2))], "repro1b ({mode:?})");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((0, 4)), Some((1, 2))],
+            "repro1b ({mode:?})"
+        );
 
-        let re = Regex::with_options(r"[^ca]*(?P<g1>.{2,3})?.+", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r"[^ca]*(?P<g1>.{2,3})?.+",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b":ccc").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 4)), Some((1, 3))], "repro2 ({mode:?})");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((0, 4)), Some((1, 3))],
+            "repro2 ({mode:?})"
+        );
     }
 }
 
 #[test]
 fn bounded_range_quantifiers_own_optional_tail_competes_with_a_following_optional_capture() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
-        let re =
-            Regex::with_options(r"[a-c]{2,3}(?P<g0>[a-c])?[a-c]?", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r"[a-c]{2,3}(?P<g0>[a-c])?[a-c]?",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"ccc:ca").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 3)), None], "repro1 ({mode:?})");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 3)), None], "repro1 ({mode:?})");
 
-        let re =
-            Regex::with_options(r".{1,2}(?P<g0>.)?[a-c]{0,2}", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r".{1,2}(?P<g0>.)?[a-c]{0,2}",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b".ca..").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 3)), Some((2, 3))], "repro2 ({mode:?})");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((0, 3)), Some((2, 3))],
+            "repro2 ({mode:?})"
+        );
     }
 }
 
 #[test]
 fn unbounded_predecessor_risk_check_covers_multi_atom_optional_capture_bodies() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let cases: &[(&str, &[u8])] = &[
         (r"\.+(?P<g0>[^ab].)?.*", b"..babb"),
         (r"b+(?P<g0>.a)?.*", b"bbacc:"),
@@ -7166,25 +7560,39 @@ fn unbounded_predecessor_risk_check_covers_multi_atom_optional_capture_bodies() 
         for &(pat, hay) in cases {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(hay).unwrap();
-            assert_eq!(caps[0].spans()[1], None, "pat={pat} hay={hay:?} mode={mode:?}");
+            assert_eq!(
+                caps.get(0).unwrap().spans()[1],
+                None,
+                "pat={pat} hay={hay:?} mode={mode:?}"
+            );
         }
     }
 }
 
 #[test]
-fn old_wide_predecessor_with_a_uniquely_placed_mandatory_atom_still_lets_the_following_optional_participate() {
+fn old_wide_predecessor_with_a_uniquely_placed_mandatory_atom_still_lets_the_following_optional_participate(
+) {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let cases: &[(&str, &[u8], &[Option<(usize, usize)>])] = &[
         (r".+-(?P<g0>c)?c*", b":-ca", &[Some((0, 3)), Some((2, 3))]),
-        (r".+:(?P<g0>c{2})?(?P<g3>.{0,2})[^-c]", b"a:cc.c", &[Some((0, 5)), Some((2, 4)), Some((4, 4))]),
+        (
+            r".+:(?P<g0>c{2})?(?P<g3>.{0,2})[^-c]",
+            b"a:cc.c",
+            &[Some((0, 5)), Some((2, 4)), Some((4, 4))],
+        ),
     ];
     for mode in modes {
         for &(pat, hay, expected) in cases {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(hay).unwrap();
             assert_eq!(
-                caps[0].spans(),
+                caps.get(0).unwrap().spans(),
                 expected,
                 "{pat:?} on {hay:?} ({mode:?}): the mandatory atom between the wide `.+` \
                  predecessor and the optional group occurs only once in this input, so there \
@@ -7197,13 +7605,25 @@ fn old_wide_predecessor_with_a_uniquely_placed_mandatory_atom_still_lets_the_fol
 #[test]
 fn mandatory_class_atom_between_unbounded_leading_star_and_optional_capture_declines() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
-    let cases: &[(&str, &[u8])] = &[(r".*.(?P<g0>.+)?", b"x:y"), (r".*.(?P<g0>.+)?.{0,2}", b"x:y")];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
+    let cases: &[(&str, &[u8])] = &[
+        (r".*.(?P<g0>.+)?", b"x:y"),
+        (r".*.(?P<g0>.+)?.{0,2}", b"x:y"),
+    ];
     for mode in modes {
         for &(pat, hay) in cases {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(hay).unwrap();
-            assert_eq!(caps[0].spans()[1], None, "pat={pat} hay={hay:?} mode={mode:?}");
+            assert_eq!(
+                caps.get(0).unwrap().spans()[1],
+                None,
+                "pat={pat} hay={hay:?} mode={mode:?}"
+            );
         }
     }
 }
@@ -7211,13 +7631,25 @@ fn mandatory_class_atom_between_unbounded_leading_star_and_optional_capture_decl
 #[test]
 fn residual_class_intervening_atom_between_unbounded_leading_star_and_optional_capture_declines() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
-    let cases: &[(&str, &[u8])] = &[(r".*[^a](?P<g0>.+)?.{0,2}", b"x:y"), (r".*[^b](?P<g0>.+)?.{0,2}", b"x:y")];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
+    let cases: &[(&str, &[u8])] = &[
+        (r".*[^a](?P<g0>.+)?.{0,2}", b"x:y"),
+        (r".*[^b](?P<g0>.+)?.{0,2}", b"x:y"),
+    ];
     for mode in modes {
         for &(pat, hay) in cases {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(hay).unwrap();
-            assert_eq!(caps[0].spans()[1], None, "pat={pat} hay={hay:?} mode={mode:?}");
+            assert_eq!(
+                caps.get(0).unwrap().spans()[1],
+                None,
+                "pat={pat} hay={hay:?} mode={mode:?}"
+            );
         }
     }
 }
@@ -7227,13 +7659,22 @@ fn mandatory_atom_after_maximized_leading_star_declines_shorter_disjoint_split()
     // `.*` (leftmost) maximizes to "x:", leaving g0 unset; rule 6a forbids
     // shortening it so g0 can participate. Verified against V8 and glibc.
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let cases: &[(&str, &[u8])] = &[(r".*[^:](?P<g0>.+)?.{0,2}", b"x:y")];
     for mode in modes {
         for &(pat, hay) in cases {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(hay).unwrap();
-            assert_eq!(caps[0].spans()[1], None, "pat={pat} hay={hay:?} mode={mode:?}");
+            assert_eq!(
+                caps.get(0).unwrap().spans()[1],
+                None,
+                "pat={pat} hay={hay:?} mode={mode:?}"
+            );
         }
     }
 }
@@ -7244,7 +7685,12 @@ fn adjacent_tie_between_unbounded_leading_star_and_optional_capture_participates
     // the leading `.*` (no disjoint occurrence, no flexible tail needed to
     // make the shift reachable). Verified against V8 in all 4 UnicodeModes.
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let cases: &[(&str, &[u8], Option<(usize, usize)>)] = &[
         (r".*[^a](?P<g0>[a-z]+)?.{0,3}", b"zzaaa", Some((2, 5))),
         (r".*[^a](?P<g0>[a-z]+)?.{0,3}", b"zzzaaaa", Some((3, 7))),
@@ -7255,7 +7701,11 @@ fn adjacent_tie_between_unbounded_leading_star_and_optional_capture_participates
         for &(pat, hay, expected) in cases {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(hay).unwrap();
-            assert_eq!(caps[0].spans()[1], expected, "pat={pat} hay={hay:?} mode={mode:?}");
+            assert_eq!(
+                caps.get(0).unwrap().spans()[1],
+                expected,
+                "pat={pat} hay={hay:?} mode={mode:?}"
+            );
         }
     }
 }
@@ -7263,14 +7713,19 @@ fn adjacent_tie_between_unbounded_leading_star_and_optional_capture_participates
 #[test]
 fn negative_lookahead_capture_participation_matches_across_unicode_modes() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let pat = r"(?:(?!a.)(?P<g0>c*))?.?..";
     let hay: &[u8] = b":ax";
     for mode in modes {
         let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(hay).unwrap();
         assert_eq!(
-            caps[0].spans()[1],
+            caps.get(0).unwrap().spans()[1],
             Some((0, 0)),
             "pat={pat} hay={hay:?} mode={mode:?}: g0 must consistently participate across all \
              UnicodeModes (corrected in an earlier fix: the original expectation \
@@ -7281,9 +7736,14 @@ fn negative_lookahead_capture_participation_matches_across_unicode_modes() {
 }
 
 #[test]
-fn exact_count_repeat_of_a_nullable_alternation_is_arm_order_independent() {
+fn exact_count_repeat_of_a_nullable_union_is_arm_order_independent() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let pats = [r"(?:|:){2}(?P<g0>[^b])?", r"(?::|){2}(?P<g0>[^b])?"];
     let hay: &[u8] = b":b";
     let mut results = Vec::new();
@@ -7291,14 +7751,14 @@ fn exact_count_repeat_of_a_nullable_alternation_is_arm_order_independent() {
         for pat in pats {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(hay).unwrap();
-            results.push(caps[0].spans().to_vec());
+            results.push(caps.get(0).unwrap().spans().to_vec());
         }
     }
     let first = &results[0];
     for (i, r) in results.iter().enumerate() {
         assert_eq!(
             r, first,
-            "result must not depend on UnicodeMode or on which alternation arm is written first \
+            "result must not depend on UnicodeMode or on which union arm is written first \
              (RE#'s Union is unordered) - mismatch at index {i}: {results:?}"
         );
     }
@@ -7307,7 +7767,12 @@ fn exact_count_repeat_of_a_nullable_alternation_is_arm_order_independent() {
 #[test]
 fn unrelated_disjoint_class_leading_star_does_not_stale_intervening_track_a_later_star() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let cases: &[(&str, &[u8])] = &[
         (r".+(?P<g0>.)?", b"ac"),
         (r"x*.+(?P<g0>.)?", b"ac"),
@@ -7318,11 +7783,14 @@ fn unrelated_disjoint_class_leading_star_does_not_stale_intervening_track_a_late
         for &(pat, hay) in cases {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(hay).unwrap();
-            assert_eq!(caps[0].spans()[1], None, "pat={pat} hay={hay:?} mode={mode:?}");
+            assert_eq!(
+                caps.get(0).unwrap().spans()[1],
+                None,
+                "pat={pat} hay={hay:?} mode={mode:?}"
+            );
         }
     }
 }
-
 
 #[test]
 fn shorter_union_arm_that_really_matches_contributes_its_captures() {
@@ -7333,10 +7801,16 @@ fn shorter_union_arm_that_really_matches_contributes_its_captures() {
         (r"xxxxx|....|(?P<g0>...)?(?P<g1>(?=.))", b"abcd"),
     ];
     for &(p, hay) in cases {
-        for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+        for mode in [
+            UnicodeMode::Ascii,
+            UnicodeMode::Default,
+            UnicodeMode::Full,
+            UnicodeMode::Javascript,
+        ] {
             let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(hay).unwrap();
-            let spans = caps[0].spans();
+            let first = caps.get(0).unwrap();
+            let spans = first.spans();
             assert_eq!(
                 (spans[1], spans[2]),
                 (Some((0, 3)), Some((3, 3))),
@@ -7352,13 +7826,34 @@ fn shorter_union_arm_that_really_matches_contributes_its_captures() {
 #[test]
 fn z_anchored_optional_capture_arm_vs_dash_literal_arm_matches_the_dot_dot_control() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let cases: &[(&str, &[u8], &[Option<(usize, usize)>])] = &[
-        (r".+(?:(?P<g0>.?\z)|-.)", b"c-a", &[Some((0, 3)), Some((3, 3))]),
-        (r".+(?:(?P<g0>.?\z)|x)", b"c-a", &[Some((0, 3)), Some((3, 3))]),
+        (
+            r".+(?:(?P<g0>.?\z)|-.)",
+            b"c-a",
+            &[Some((0, 3)), Some((3, 3))],
+        ),
+        (
+            r".+(?:(?P<g0>.?\z)|x)",
+            b"c-a",
+            &[Some((0, 3)), Some((3, 3))],
+        ),
         (r".+(?P<g0>.?\z)", b"c-a", &[Some((0, 3)), Some((3, 3))]),
-        (r".+(?:(?P<g0>.?\z)|-.)", b"cba", &[Some((0, 3)), Some((3, 3))]),
-        (r".+(?:(?P<g0>.?\z)|..)", b"cba", &[Some((0, 3)), Some((3, 3))]),
+        (
+            r".+(?:(?P<g0>.?\z)|-.)",
+            b"cba",
+            &[Some((0, 3)), Some((3, 3))],
+        ),
+        (
+            r".+(?:(?P<g0>.?\z)|..)",
+            b"cba",
+            &[Some((0, 3)), Some((3, 3))],
+        ),
         (
             r".+(?:(?P<g0>(?:[^:]{1}b?|a*)?\z)|-.*)",
             b"b--:.--.bc-.a",
@@ -7370,7 +7865,7 @@ fn z_anchored_optional_capture_arm_vs_dash_literal_arm_matches_the_dot_dot_contr
             let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(input).unwrap();
             assert_eq!(
-                caps[0].spans(),
+                caps.get(0).unwrap().spans(),
                 *expected,
                 "pattern={p} mode={mode:?}: the leading `.+` is the leftmost element and is \
                  maximized first (rule 6(b)), so the trailing arm always wins the split and g0 \
@@ -7387,7 +7882,12 @@ fn z_anchored_optional_capture_arm_vs_dash_literal_arm_matches_the_dot_dot_contr
 #[test]
 fn dominant_star_wrapped_in_a_union_still_declines_the_trailing_optional_capture() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let cases: &[(&str, &[u8], &[Option<(usize, usize)>])] = &[
         (r"(?:.*|.)(?P<g1>.)?a", b"ca", &[Some((0, 2)), None]),
         (r"(?:.*|.{1})(?P<g1>.)?a", b"ca", &[Some((0, 2)), None]),
@@ -7397,14 +7897,18 @@ fn dominant_star_wrapped_in_a_union_still_declines_the_trailing_optional_capture
         (r"(?:.*|.?)(?P<g1>.)?a", b"ca", &[Some((0, 2)), None]),
         (r"(?:x|.*)(?P<g1>.)?a", b"ca", &[Some((0, 2)), None]),
         (r"(?:.*|.|.)(?P<g1>.)?a", b"ca", &[Some((0, 2)), None]),
-        (r"(?:[^b]*|x)(?P<g0>a{2})?$", b"a--.aa", &[Some((0, 6)), None]),
+        (
+            r"(?:[^b]*|x)(?P<g0>a{2})?$",
+            b"a--.aa",
+            &[Some((0, 6)), None],
+        ),
     ];
     for (p, input, expected) in cases {
         for mode in modes {
             let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(input).unwrap();
             assert_eq!(
-                caps[0].spans(),
+                caps.get(0).unwrap().spans(),
                 *expected,
                 "pattern={p} mode={mode:?}: the weaker union arm can never reach a split point the \
                  dominant unbounded arm can't also reach, so the union is equivalent to the bare \
@@ -7418,7 +7922,12 @@ fn dominant_star_wrapped_in_a_union_still_declines_the_trailing_optional_capture
 #[test]
 fn star_of_union_body_capture_span_is_arm_order_independent() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let patterns = [
         r"(?P<g1>(?:c?|.?)*a?).+",
         r"(?P<g1>(?:.?|c?)*a?).+",
@@ -7430,7 +7939,7 @@ fn star_of_union_body_capture_span_is_arm_order_independent() {
             let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(b"aab").unwrap();
             assert_eq!(
-                caps[0].spans(),
+                caps.get(0).unwrap().spans(),
                 &[Some((0, 3)), Some((0, 2))],
                 "pattern={p} mode={mode:?}: a star whose body is a 2-arm union must give the same g1 \
                  span regardless of which arm is written first (genuine set union) - glibc regexec \
@@ -7445,13 +7954,18 @@ fn star_of_union_body_capture_span_is_arm_order_independent() {
 #[test]
 fn tied_union_arm_choice_declines_trailing_optional_capture_arm_order_independent() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         for pat in [r"(?:.|.a)(?P<g0>.?)", r"(?:.a|.)(?P<g0>.?)"] {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(b":a").unwrap();
             assert_eq!(
-                caps[0].spans(),
+                caps.get(0).unwrap().spans(),
                 &[Some((0, 2)), Some((2, 2))],
                 "mode={mode:?} pattern={pat}: not a bug - the union's leading choice \
                  (whether to also consume the trailing 'a') is textually earlier than g0, so per rule \
@@ -7469,10 +7983,12 @@ fn tied_union_arm_choice_declines_trailing_optional_capture_arm_order_independen
 #[test]
 fn three_way_disjoint_tag_union_lets_every_tied_arm_participate() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
-    // A 3-way alternation chain parses as Union(A, Union(B, C)); all five
-    // phrasings below must report the same participation regardless of how
-    // the chain nests.
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         for pat in [
             r"(?:(?:(?:\-+(?:(?<g0>[^c.]))?)|(?<g1>[bc]))|(?<g2>(?:c)+))",
@@ -7484,7 +8000,7 @@ fn three_way_disjoint_tag_union_lets_every_tied_arm_participate() {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(b"c").unwrap();
             assert_eq!(
-                (caps[0].name("g1").map(|m| (m.start, m.end)), caps[0].name("g2").map(|m| (m.start, m.end))),
+                (caps.get(0).unwrap().name("g1").map(|m| (m.start, m.end)), caps.get(0).unwrap().name("g2").map(|m| (m.start, m.end))),
                 (Some((0, 1)), Some((0, 1))),
                 "mode={mode:?} pattern={pat}: on input \"c\" the g1 ([bc]) and g2 ((?:c)+) arms tie \
                  exactly - both match \"c\", same span (0,1). `|` is UNION, so there is no arm to \
@@ -7492,17 +8008,21 @@ fn three_way_disjoint_tag_union_lets_every_tied_arm_participate() {
                  3-way chain must agree, which is automatic because merging is commutative and \
                  associative. Earlier revisions of this test asserted a single winner (g2 from the \
                  deleted compute_tag_rank, then g1 from a canonical surface key); both were wrong \
-                 for the same reason - they read `|` as an ordered alternation."
+                 for the same reason - they read `|` as an ordered union."
             );
         }
     }
 }
 
-
 #[test]
 fn tagged_zero_width_arm_wins_nullable_tie_against_untagged_arm_arm_order_independent() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         for pat in [
             r"(?:.?)+(?:(?<g1>\z)|(?:z*|y))",
@@ -7511,10 +8031,10 @@ fn tagged_zero_width_arm_wins_nullable_tie_against_untagged_arm_arm_order_indepe
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(b"").unwrap();
             assert_eq!(
-                caps[0].name("g1").map(|m| (m.start, m.end)),
+                caps.get(0).unwrap().name("g1").map(|m| (m.start, m.end)),
                 Some((0, 0)),
                 "mode={mode:?} pattern={pat}: on empty input, g1 (\\z) ties with the untagged\
-                 3-way alternation's other two arms (z*|y, both reachable with zero-width via\
+                 3-way union's other two arms (z*|y, both reachable with zero-width via\
                  the shared nullable tie) and must win per participation-beats-non-participation,\
                  regardless of which of the tail union's three arms is written first"
             );
@@ -7523,9 +8043,14 @@ fn tagged_zero_width_arm_wins_nullable_tie_against_untagged_arm_arm_order_indepe
 }
 
 #[test]
-fn equal_length_alternation_capturing_arm_wins_arm_order_independent() {
+fn equal_length_union_capturing_arm_wins_arm_order_independent() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let cases: &[(&str, &[u8], &[Option<(usize, usize)>])] = &[
         (r".|(??.)", b"a", &[Some((0, 1)), Some((0, 1))]),
         (r"(??.)|.", b"a", &[Some((0, 1)), Some((0, 1))]),
@@ -7537,13 +8062,13 @@ fn equal_length_alternation_capturing_arm_wins_arm_order_independent() {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(input).unwrap();
             assert_eq!(
-                caps[0].spans(),
+                caps.get(0).unwrap().spans(),
                 *expected,
-                "mode={mode:?} pattern={pat}: on a genuine equal-length alternation tie (every arm \
+                "mode={mode:?} pattern={pat}: on a genuine equal-length union tie (every arm \
                  matches the identical span), resharp deliberately prefers the arm that captures, \
                  regardless of its textual position - a principled, deterministic, arm-order-independent \
                  generalization of participation beats non-participation; glibc's answer for this shape \
-                 (first alternative wins, capture-blind) is NOT used as an oracle here since it is \
+                 (first union arm wins, capture-blind) is NOT used as an oracle here since it is \
                  itself arm-order-dependent (`.|(.)` vs `(.)|.` in ERE disagree)"
             );
         }
@@ -7553,42 +8078,70 @@ fn equal_length_alternation_capturing_arm_wins_arm_order_independent() {
 #[test]
 fn a_subset_arm_union_wrapping_a_dominant_star_is_equivalent_to_the_bare_star_not_a_real_bug() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
-        let bare = Regex::with_options(r".*(?P<g0>.)?.{3}", RegexOptions::default().unicode(mode)).unwrap();
-        let wrapped = Regex::with_options(r"(?:.?|.*)(?P<g0>.)?.{3}", RegexOptions::default().unicode(mode)).unwrap();
+        let bare = Regex::with_options(r".*(?P<g0>.)?.{3}", RegexOptions::default().unicode(mode))
+            .unwrap();
+        let wrapped = Regex::with_options(
+            r"(?:.?|.*)(?P<g0>.)?.{3}",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let bare_caps = bare.captures_all(b"abba-").unwrap();
         let wrapped_caps = wrapped.captures_all(b"abba-").unwrap();
         assert_eq!(
-            bare_caps[0].spans(),
-            wrapped_caps[0].spans(),
+            bare_caps.get(0).unwrap().spans(),
+            wrapped_caps.get(0).unwrap().spans(),
             "mode={mode:?}: `.?` can never reach a split point `.*` can't also reach, so \
              `(?:.?|.*)` must behave exactly like bare `.*` - a \
              textual-form-dependent oracle disagreement here (V8) is invalid, not a bug"
         );
-        assert_eq!(wrapped_caps[0].spans(), &[Some((0, 5)), None], "mode={mode:?}");
+        assert_eq!(
+            wrapped_caps.get(0).unwrap().spans(),
+            &[Some((0, 5)), None],
+            "mode={mode:?}"
+        );
     }
 }
 
 #[test]
-fn an_exact_count_repeated_union_before_a_hard_end_anchor_declines_the_trailing_capture_order_invariant_not_a_bug() {
+fn an_exact_count_repeated_union_before_a_hard_end_anchor_declines_the_trailing_capture_order_invariant(
+) {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
-        let a = Regex::with_options(r":(?:.?|.?.{2}){2}(?P<g0>a.*)?\z", RegexOptions::default().unicode(mode)).unwrap();
-        let b = Regex::with_options(r":(?:.?.{2}|.?){2}(?P<g0>a.*)?\z", RegexOptions::default().unicode(mode)).unwrap();
+        let a = Regex::with_options(
+            r":(?:.?|.?.{2}){2}(?P<g0>a.*)?\z",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
+        let b = Regex::with_options(
+            r":(?:.?.{2}|.?){2}(?P<g0>a.*)?\z",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps_a = a.captures_all(b":a.b:b").unwrap();
         let caps_b = b.captures_all(b":a.b:b").unwrap();
         assert_eq!(
-            caps_a[0].spans(),
-            caps_b[0].spans(),
+            caps_a.get(0).unwrap().spans(),
+            caps_b.get(0).unwrap().spans(),
             "mode={mode:?}: swapping the anonymous union's arms must not change `g0`'s \
              participation (V8 and fancy-regex both flip on this swap, disqualifying \
              them as oracles here) - `g0` must decline in both \
              orders, since the textually-earlier anonymous union is maximized first \
              (leftmost-construct-first, rule 6b)"
         );
-        assert_eq!(caps_a[0].spans(), &[Some((0, 6)), None], "mode={mode:?}");
+        assert_eq!(caps_a.get(0).unwrap().spans(), &[Some((0, 6)), None], "mode={mode:?}");
     }
 }
 
@@ -7643,7 +8196,11 @@ fn quantified_negative_lookahead_bounded_class_corrupts_match_end() {
         let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(hay).unwrap();
         let spans: Vec<_> = caps.iter().map(|c| c.spans().to_vec()).collect();
-        assert_eq!(spans, vec![vec![Some((0, 2))], vec![Some((2, 4))]], "mode={mode:?}");
+        assert_eq!(
+            spans,
+            vec![vec![Some((0, 2))], vec![Some((2, 4))]],
+            "mode={mode:?}"
+        );
     }
 }
 
@@ -7683,7 +8240,12 @@ fn repeated_lookahead_all_repeat_kinds() {
         r"(?=(?![^a]{2}){2,})a?..",
     ];
     for pat in pats {
-        for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Javascript, UnicodeMode::Full] {
+        for mode in [
+            UnicodeMode::Ascii,
+            UnicodeMode::Default,
+            UnicodeMode::Javascript,
+            UnicodeMode::Full,
+        ] {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(b"ca.a").unwrap();
             let spans: Vec<_> = caps.iter().map(|c| c.spans().to_vec()).collect();
@@ -7697,7 +8259,7 @@ fn repeated_lookahead_all_repeat_kinds() {
 }
 
 #[test]
-fn leading_star_before_tied_capture_arm_priority_is_unicode_mode_independent() {
+fn leading_star_before_tied_capture_arm_participation_is_unicode_mode_independent() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let modes = [
         UnicodeMode::Ascii,
@@ -7717,7 +8279,7 @@ fn leading_star_before_tied_capture_arm_priority_is_unicode_mode_independent() {
             let caps = re
                 .captures_all(inp)
                 .unwrap_or_else(|e| panic!("captures_all {p} ({mode:?}) on {inp:?}: {e}"));
-            let spans = caps.first().map(|c| c.spans().to_vec());
+            let spans = caps.get(0).map(|c| c.spans().to_vec());
             results.push((mode, spans));
         }
         let (first_mode, first_spans) = &results[0];
@@ -7730,9 +8292,8 @@ fn leading_star_before_tied_capture_arm_priority_is_unicode_mode_independent() {
     }
 }
 
-
 #[test]
-fn optional_dot_prefix_before_zero_width_tied_capture_arm_priority_is_unicode_mode_independent() {
+fn optional_dot_prefix_before_zero_width_tied_capture_arm_participation_is_unicode_mode_independent() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let modes = [
         UnicodeMode::Ascii,
@@ -7743,7 +8304,10 @@ fn optional_dot_prefix_before_zero_width_tied_capture_arm_priority_is_unicode_mo
     let cases: &[(&str, &[u8])] = &[
         (r".(?:.?(?P<g0>(?=))|a?(?P<g1>))", b"b"),
         (r".(?:.?(?P<g0>(?=b{0}))|[a-]?(?P<g1>.{0,3})){1}", b"bc--c"),
-        (r".?\.?(?:(?P<g0>(?!.+.{2,2}){3})|(?P<g1>(?=(?:.?|\.*.[cb]?)*(?!-?-+){3}))b?\A)", b""),
+        (
+            r".?\.?(?:(?P<g0>(?!.+.{2,2}){3})|(?P<g1>(?=(?:.?|\.*.[cb]?)*(?!-?-+){3}))b?\A)",
+            b"",
+        ),
     ];
     for &(p, inp) in cases {
         let mut results = Vec::new();
@@ -7767,7 +8331,7 @@ fn optional_dot_prefix_before_zero_width_tied_capture_arm_priority_is_unicode_mo
 }
 
 #[test]
-fn dot_star_vs_bare_dot_alternation_tie_is_unicode_mode_independent() {
+fn dot_star_vs_bare_dot_union_tie_is_unicode_mode_independent() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let modes = [
         UnicodeMode::Ascii,
@@ -7811,7 +8375,11 @@ fn bare_dot_first_arm_before_mandatory_capture_is_unicode_mode_independent() {
     ];
     let cases: &[(&str, &[u8], Option<(usize, usize)>)] = &[
         (r"a+(?:.|(?P<g0>.)).+", b"aabc", Some((2, 3))),
-        (r"(?:\.?:{0,1}b+|a?)*(?:.|(?P<g0>.)?-{0,1}\.*).+", b"aac.:", Some((2, 3))),
+        (
+            r"(?:\.?:{0,1}b+|a?)*(?:.|(?P<g0>.)?-{0,1}\.*).+",
+            b"aac.:",
+            Some((2, 3)),
+        ),
     ];
     for &(p, inp, expected_g0) in cases {
         let mut results = Vec::new();
@@ -7836,16 +8404,21 @@ fn bare_dot_first_arm_before_mandatory_capture_is_unicode_mode_independent() {
 }
 
 #[test]
-fn lookahead_fused_optional_group_before_alternation_declines_in_every_mode() {
+fn lookahead_fused_optional_group_before_union_declines_in_every_mode() {
     // V8 (`/^.+(?:(?<g0>(?=b{1,1})b{0}.{3})?a{1,2}|b+)[^b-]+.?/` on
     // `":.caba:ac:"`) also gives `g0=undefined`.
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let p = r"^.+(?:(?P<g0>(?=b{1,1})b{0}.{3})?a{1,2}|b+)[^b-]+.?";
     let inp = b":.caba:ac:";
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(inp).unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 10)), None], "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 10)), None], "{mode:?}");
     }
 }
 
@@ -7856,8 +8429,16 @@ fn word_boundary_in_optional_leading_group_participates_in_every_mode() {
     // mandatory tail's leading atom is not an external predecessor. the last two cases
     // have one and must still decline.
     let cases: &[(&str, &[u8], &[Option<(usize, usize)>])] = &[
-        (r"(?:.+(?P<g2>c\b))?.+\z", b"bac:a", &[Some((0, 5)), Some((2, 3))]),
-        (r"(?:(?P<g0>.*)c)?.*d\z", b"acbbd", &[Some((0, 5)), Some((0, 1))]),
+        (
+            r"(?:.+(?P<g2>c\b))?.+\z",
+            b"bac:a",
+            &[Some((0, 5)), Some((2, 3))],
+        ),
+        (
+            r"(?:(?P<g0>.*)c)?.*d\z",
+            b"acbbd",
+            &[Some((0, 5)), Some((0, 1))],
+        ),
         (
             r"[^c]+(?P<g2>(?P<g1>(?!.+))[^bc]*b{1,4})?$",
             b"ab\nb",
@@ -7866,13 +8447,18 @@ fn word_boundary_in_optional_leading_group_participates_in_every_mode() {
         (r"[^d]+(?P<g0>c)?.*d\z", b"abcbbd", &[Some((0, 6)), None]),
     ];
     for (p, inp, expected) in cases {
-        for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+        for mode in [
+            UnicodeMode::Ascii,
+            UnicodeMode::Default,
+            UnicodeMode::Full,
+            UnicodeMode::Javascript,
+        ] {
             let re = Regex::with_options(p, RegexOptions::default().unicode(mode))
                 .unwrap_or_else(|e| panic!("compile {p} ({mode:?}): {e}"));
             let caps = re
                 .captures_all(inp)
                 .unwrap_or_else(|e| panic!("captures_all {p} ({mode:?}) on {inp:?}: {e}"));
-            assert_eq!(caps[0].spans(), *expected, "{p} on {inp:?}: {mode:?}");
+            assert_eq!(caps.get(0).unwrap().spans(), *expected, "{p} on {inp:?}: {mode:?}");
         }
     }
 }
@@ -7881,10 +8467,19 @@ fn word_boundary_in_optional_leading_group_participates_in_every_mode() {
 fn zero_width_capture_in_optional_tail_prefers_participation() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
     for p in [r".+(?:(?!.)|(?P<g0>$).?)?", r".+(?:(?P<g0>$).?|(?!.))?"] {
-        for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+        for mode in [
+            UnicodeMode::Ascii,
+            UnicodeMode::Default,
+            UnicodeMode::Full,
+            UnicodeMode::Javascript,
+        ] {
             let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(b"aa").unwrap();
-            assert_eq!(caps[0].spans(), &[Some((0, 2)), Some((2, 2))], "{p} {mode:?}");
+            assert_eq!(
+                caps.get(0).unwrap().spans(),
+                &[Some((0, 2)), Some((2, 2))],
+                "{p} {mode:?}"
+            );
         }
     }
 }
@@ -7917,7 +8512,12 @@ fn full_javascript_mode_does_not_overrun_past_the_input_length() {
                     [lo, hi]
                 })
                 .collect();
-            assert_eq!(got, *expected_spans, "{p} {:?} {mode:?}", String::from_utf8_lossy(inp));
+            assert_eq!(
+                got,
+                *expected_spans,
+                "{p} {:?} {mode:?}",
+                String::from_utf8_lossy(inp)
+            );
         }
     }
 }
@@ -7926,10 +8526,15 @@ fn full_javascript_mode_does_not_overrun_past_the_input_length() {
 fn whole_match_must_equal_capture_wrapping_entire_pattern() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let p = r"(?P<g1>.(?:\z|(?=.)))";
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"aa").unwrap();
-        for c in &caps {
+        for c in caps.iter() {
             assert_eq!(c.spans()[0], c.spans()[1], "{mode:?} whole must equal g1");
         }
     }
@@ -7937,14 +8542,19 @@ fn whole_match_must_equal_capture_wrapping_entire_pattern() {
 
 #[test]
 #[ignore = "slow in debug (unicode word-class build); run with --ignored or in release"]
-fn ascii_mode_agrees_with_default_full_javascript_on_optional_zero_width_alternation_tail() {
+fn ascii_mode_agrees_with_default_full_javascript_on_optional_zero_width_union_tail() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let p = r"a\B.+(?:(?P<g1>(?!:))(?P<g2>(?=.?))|aa)?";
     let mut prev: Option<Vec<Option<(usize, usize)>>> = None;
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"ab").unwrap();
-        let got = caps[0].spans().to_vec();
+        let got = caps.get(0).unwrap().spans().to_vec();
         if let Some(p) = &prev {
             assert_eq!(&got, p, "{mode:?}");
         }
@@ -7953,14 +8563,17 @@ fn ascii_mode_agrees_with_default_full_javascript_on_optional_zero_width_alterna
 }
 
 #[test]
-fn multiline_dollar_in_tail_alternation_does_not_flip_sibling_lookaround_participation() {
+fn multiline_dollar_in_tail_union_does_not_flip_sibling_lookaround_participation() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let p = r"b+(?:$.{2}|(?P<g0>(?!:)))?";
-    let expected: Vec<Vec<Option<(usize, usize)>>> = vec![
-        vec![Some((1, 2)), Some((2, 2))],
-        vec![Some((3, 4)), None],
-    ];
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    let expected: Vec<Vec<Option<(usize, usize)>>> =
+        vec![vec![Some((1, 2)), Some((2, 2))], vec![Some((3, 4)), None]];
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b".b.b:c").unwrap();
         let got: Vec<Vec<Option<(usize, usize)>>> =
@@ -7973,10 +8586,15 @@ fn multiline_dollar_in_tail_alternation_does_not_flip_sibling_lookaround_partici
 fn uncaptured_leading_plus_maximizes_before_empty_capture() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let p = r"b+(?:(?P<g0>b*)|.)";
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"bbb").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 3)), Some((3, 3))], "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 3)), Some((3, 3))], "{mode:?}");
     }
 }
 
@@ -7988,7 +8606,12 @@ fn optional_dot_competing_with_capture_prefers_participation() {
         vec![Some((0, 3)), Some((2, 3))],
         vec![Some((3, 3)), Some((3, 3))],
     ];
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"aab").unwrap();
         let spans: Vec<_> = caps.iter().map(|c| c.spans().to_vec()).collect();
@@ -7997,7 +8620,7 @@ fn optional_dot_competing_with_capture_prefers_participation() {
 }
 
 #[test]
-fn tied_zero_width_lookahead_alternation_arms_pick_the_same_winner_in_every_mode() {
+fn tied_zero_width_lookahead_union_arms_agree_in_every_mode() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let cases: &[(&str, &[u8], &[Vec<Option<(usize, usize)>>])] = &[
         (
@@ -8012,7 +8635,12 @@ fn tied_zero_width_lookahead_alternation_arms_pick_the_same_winner_in_every_mode
         ),
     ];
     for (p, input, expected) in cases {
-        for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+        for mode in [
+            UnicodeMode::Ascii,
+            UnicodeMode::Default,
+            UnicodeMode::Full,
+            UnicodeMode::Javascript,
+        ] {
             let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(input).unwrap();
             let spans: Vec<_> = caps.iter().map(|c| c.spans().to_vec()).collect();
@@ -8021,7 +8649,7 @@ fn tied_zero_width_lookahead_alternation_arms_pick_the_same_winner_in_every_mode
                 "{p} {mode:?}: the arms tie zero-width, and `|` is UNION - both arms are live, so \
                  BOTH groups participate. Identical in every mode and under swapping the two arms. \
                  Earlier revisions asserted a single winner (first the textually-first arm, then a \
-                 canonical-key winner); both read `|` as an ordered alternation."
+                 canonical-key winner); both read `|` as an ordered union."
             );
         }
     }
@@ -8035,7 +8663,12 @@ fn addendum_explicit_union_zero_width_arm_participates_in_every_mode() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let p = r".+(?:(?P<g0>(?!.))|.+)?";
     let expected = vec![vec![Some((0, 2)), Some((2, 2))]];
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"aa").unwrap();
         let spans: Vec<_> = caps.iter().map(|c| c.spans().to_vec()).collect();
@@ -8085,7 +8718,12 @@ fn word_boundary_donation_original_fuzzer_repro_is_unicode_mode_independent() {
     let pat = r"a+\b(?=.).+[ac]*(?P<g0>.*.+)?";
     let hay = b"..--aa.-aab";
     let mut results = Vec::new();
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Javascript, UnicodeMode::Full] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Javascript,
+        UnicodeMode::Full,
+    ] {
         let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(hay).unwrap();
         let spans: Vec<_> = caps.iter().map(|c| c.spans().to_vec()).collect();
@@ -8103,7 +8741,12 @@ fn grouped_multi_atom_negative_lookahead_before_begin_anchor_never_matches() {
     // position, so this can never match - but must compile.
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let p = r"(?:(?!xy).)\A";
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode))
             .unwrap_or_else(|e| panic!("{mode:?}: expected Ok, got {e:?}"));
         for hay in [&b""[..], &b"a"[..], &b"xy"[..], &b"ab"[..], &b"xyz"[..]] {
@@ -8118,12 +8761,21 @@ fn bounded_optional_quantifier_does_not_donate_a_byte_to_trailing_optional_group
     // unbounded preceding-quantifier case.
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let p = r"a?(?P<g0>a{1,3})?";
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"a").unwrap();
         assert_eq!(caps.len(), 2, "{mode:?}: {caps:?}");
-        assert_eq!(caps[0].spans()[0], Some((0, 1)), "{mode:?}: {caps:?}");
-        assert_eq!(caps[0].spans()[1], None, "{mode:?}: g0 should decline, got {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 1)), "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            None,
+            "{mode:?}: g0 should decline, got {caps:?}"
+        );
     }
 
     // any bounded min=0 predecessor reproduces (`a?`, `a{0,1}`, `a{0,2}`, `a{0,3}`), an
@@ -8133,18 +8785,25 @@ fn bounded_optional_quantifier_does_not_donate_a_byte_to_trailing_optional_group
         (r"a{0,2}(?P<g0>a{1,3})?", b"a"),
         (r"a{0,3}(?P<g0>a{1,3})?", b"a"),
     ];
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         for &(pat, hay) in also_decline {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(hay).unwrap();
-            assert_eq!(caps[0].spans()[1], None, "pat={pat} {mode:?}: {caps:?}");
+            assert_eq!(caps.get(0).unwrap().spans()[1], None, "pat={pat} {mode:?}: {caps:?}");
         }
         // Unbounded preceding quantifiers: already correctly `None`,
         // must remain so.
-        let re = Regex::with_options(r"a*(?P<g0>a{1,4})?", RegexOptions::default().unicode(mode)).unwrap();
-        assert_eq!(re.captures_all(b"a").unwrap()[0].spans()[1], None);
-        let re = Regex::with_options(r"a+(?P<g0>a{1,4})?", RegexOptions::default().unicode(mode)).unwrap();
-        assert_eq!(re.captures_all(b"aa").unwrap()[0].spans()[1], None);
+        let re = Regex::with_options(r"a*(?P<g0>a{1,4})?", RegexOptions::default().unicode(mode))
+            .unwrap();
+        assert_eq!(re.captures_all(b"a").unwrap().get(0).unwrap().spans()[1], None);
+        let re = Regex::with_options(r"a+(?P<g0>a{1,4})?", RegexOptions::default().unicode(mode))
+            .unwrap();
+        assert_eq!(re.captures_all(b"aa").unwrap().get(0).unwrap().spans()[1], None);
     }
 }
 
@@ -8154,19 +8813,33 @@ fn unbounded_quantifier_donates_a_byte_through_an_intervening_mandatory_atom() {
     // between the quantifier and the capture, which a direct-adjacency guard would miss.
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let p = r"c*.(?P<g0>a)?";
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"ca").unwrap();
-        assert_eq!(caps[0].spans()[0], Some((0, 2)), "{mode:?}: {caps:?}");
-        assert_eq!(caps[0].spans()[1], None, "{mode:?}: g0 should decline, got {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 2)), "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            None,
+            "{mode:?}: g0 should decline, got {caps:?}"
+        );
     }
 
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         // Bounded (min=0) preceding quantifiers reproduce too.
         for pat in [r"c?.(?P<g0>a)?", r"c{0,3}.(?P<g0>a)?"] {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(b"ca").unwrap();
-            assert_eq!(caps[0].spans()[1], None, "pat={pat} {mode:?}: {caps:?}");
+            assert_eq!(caps.get(0).unwrap().spans()[1], None, "pat={pat} {mode:?}: {caps:?}");
         }
         // min>=1 preceding quantifiers must already correctly decline.
         for pat in [r"c+.(?P<g0>a)?", r"c{2,}.(?P<g0>a)?"] {
@@ -8174,21 +8847,24 @@ fn unbounded_quantifier_donates_a_byte_through_an_intervening_mandatory_atom() {
             if let Ok(re) = re {
                 if let Ok(caps) = re.captures_all(b"cca") {
                     if !caps.is_empty() {
-                        assert_eq!(caps[0].spans()[1], None, "pat={pat} {mode:?}: {caps:?}");
+                        assert_eq!(caps.get(0).unwrap().spans()[1], None, "pat={pat} {mode:?}: {caps:?}");
                     }
                 }
             }
         }
         // An optional middle atom removes the ambiguity: no bug.
-        let re = Regex::with_options(r"c*.?(?P<g0>a)?", RegexOptions::default().unicode(mode)).unwrap();
-        assert_eq!(re.captures_all(b"ca").unwrap()[0].spans()[1], None);
+        let re =
+            Regex::with_options(r"c*.?(?P<g0>a)?", RegexOptions::default().unicode(mode)).unwrap();
+        assert_eq!(re.captures_all(b"ca").unwrap().get(0).unwrap().spans()[1], None);
         // A middle atom restricted away from the preceding quantifier's class: no bug.
-        let re = Regex::with_options(r"c*[a]?(?P<g0>a)?", RegexOptions::default().unicode(mode)).unwrap();
-        assert_eq!(re.captures_all(b"ca").unwrap()[0].spans()[1], None);
+        let re = Regex::with_options(r"c*[a]?(?P<g0>a)?", RegexOptions::default().unicode(mode))
+            .unwrap();
+        assert_eq!(re.captures_all(b"ca").unwrap().get(0).unwrap().spans()[1], None);
         // No middle atom at all (the original bare shape): g0 correctly participates,
         // since c* can never consume the 'a' anyway.
-        let re = Regex::with_options(r"c*(?P<g0>a)?", RegexOptions::default().unicode(mode)).unwrap();
-        assert_eq!(re.captures_all(b"ca").unwrap()[0].spans()[1], Some((1, 2)));
+        let re =
+            Regex::with_options(r"c*(?P<g0>a)?", RegexOptions::default().unicode(mode)).unwrap();
+        assert_eq!(re.captures_all(b"ca").unwrap().get(0).unwrap().spans()[1], Some((1, 2)));
     }
 }
 
@@ -8198,20 +8874,34 @@ fn optional_capture_participates_via_a_shorter_accepting_run() {
     // g2 can participate at 1. Verified against V8.
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let p = r"a*.(?P<g2>(?![^b]+))?";
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"ab-").unwrap();
-        assert_eq!(caps[0].spans()[0], Some((0, 2)), "{mode:?}: {caps:?}");
-        assert_eq!(caps[0].spans()[1], None, "{mode:?}: g2 participates via the shorter accepting run, got {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 2)), "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            None,
+            "{mode:?}: g2 participates via the shorter accepting run, got {caps:?}"
+        );
     }
 
     let p2 = r"a*.(?:(?::*|(?=[:c]{3}.*)(?P<g0>a{1}.?)?)|(?P<g2>(?P<g1>(?![^cb]+))a{0,3}))";
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p2, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"bab-bbacc..b").unwrap();
-        assert_eq!(caps[1].spans()[0], Some((1, 3)), "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(1).unwrap().spans()[0], Some((1, 3)), "{mode:?}: {caps:?}");
         assert_eq!(
-            (caps[1].spans()[2], caps[1].spans()[3]),
+            (caps.get(1).unwrap().spans()[2], caps.get(1).unwrap().spans()[3]),
             (None, None),
             "{mode:?}: `a*` is the leftmost subexpression and is already maximized (1 char) by \
              the winning (1,3) decomposition; shortening it to 0 to let g1/g2 zero-width-participate \
@@ -8228,20 +8918,38 @@ fn unicode_mode_must_not_change_capture_participation_for_pure_ascii_pattern() {
     // `Javascript` wrongly let it participate.
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let p = r".{1,4}.{3}(?P<g0>.{2,5})?";
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"a:.b.-").unwrap();
-        assert_eq!(caps[0].spans()[0], Some((0, 6)), "{mode:?}: {caps:?}");
-        assert_eq!(caps[0].spans()[1], None, "{mode:?}: g0 should decline, got {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 6)), "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            None,
+            "{mode:?}: g0 should decline, got {caps:?}"
+        );
     }
 
     // Second, smaller repro: leading atom optional too, tie sits mid-pattern.
     let p2 = r".?(?P<g0>.{1,3})?.{1,3}";
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p2, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"bb").unwrap();
-        assert_eq!(caps[0].spans()[0], Some((0, 2)), "{mode:?}: {caps:?}");
-        assert_eq!(caps[0].spans()[1], None, "{mode:?}: g0 should decline, got {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 2)), "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            None,
+            "{mode:?}: g0 should decline, got {caps:?}"
+        );
     }
 }
 
@@ -8251,12 +8959,21 @@ fn nested_optional_group_participates_consistently_across_unicode_modes() {
     // g0 declining + [bc]+="bc". a tie, so g0 participates. V8 agrees. all four modes.
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let p = r".?(?P<g1>(?P<g0>b+.?)?[bc]+)?";
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"-bc").unwrap();
-        assert_eq!(caps[0].spans()[0], Some((0, 3)), "{mode:?}: {caps:?}");
-        assert_eq!(caps[0].spans()[1], Some((1, 3)), "{mode:?}: {caps:?}");
-        assert_eq!(caps[0].spans()[2], Some((1, 2)), "{mode:?}: g0 should participate, got {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 3)), "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[1], Some((1, 3)), "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[2],
+            Some((1, 2)),
+            "{mode:?}: g0 should participate, got {caps:?}"
+        );
     }
 }
 
@@ -8266,78 +8983,159 @@ fn unbounded_predecessor_donation_survives_an_intervening_optional_star_of_a_dif
     // transparent, so g0 declines through it.
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let p = r".+a*(?P<g0>.a*)?";
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"b:").unwrap();
-        assert_eq!(caps[0].spans()[0], Some((0, 2)), "{mode:?}: {caps:?}");
-        assert_eq!(caps[0].spans()[1], None, "{mode:?}: g0 should decline, got {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 2)), "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            None,
+            "{mode:?}: g0 should decline, got {caps:?}"
+        );
     }
 
     // Isolation matrix: an intervening optional star that
     // consumes content right before the capture's tag is not
     // transparent. the fallback only fires when the star
     // matched vacuously in this decomposition.
-    let re = Regex::with_options(r"b*\.*(?P<g0>..)?.*", RegexOptions::default().unicode(UnicodeMode::Ascii)).unwrap();
+    let re = Regex::with_options(
+        r"b*\.*(?P<g0>..)?.*",
+        RegexOptions::default().unicode(UnicodeMode::Ascii),
+    )
+    .unwrap();
     let caps = re.captures_all(b".bc").unwrap();
-    assert_eq!(caps[0].spans()[1], Some((1, 3)), "g0 should participate, got {caps:?}");
+    assert_eq!(
+        caps.get(0).unwrap().spans()[1],
+        Some((1, 3)),
+        "g0 should participate, got {caps:?}"
+    );
 
     // A farther unbounded predecessor of a different class must still be
     // able to donate through a nearer mandatory-then-unbounded atom that
     // ends in the same class as itself (the existing relocation model
     // must keep working unchanged alongside the new transparent-star path).
-    let re = Regex::with_options(r".+[^b]+(?P<g1>.+.+)?", RegexOptions::default().unicode(UnicodeMode::Ascii)).unwrap();
+    let re = Regex::with_options(
+        r".+[^b]+(?P<g1>.+.+)?",
+        RegexOptions::default().unicode(UnicodeMode::Ascii),
+    )
+    .unwrap();
     let caps = re.captures_all(b"a-b:").unwrap();
-    assert_eq!(caps[0].spans()[1], None, "g1 should decline, got {caps:?}");
+    assert_eq!(caps.get(0).unwrap().spans()[1], None, "g1 should decline, got {caps:?}");
 }
 
 #[test]
 fn bounded_optional_before_optional_capture_does_not_falsely_compete_after_it_already_consumed() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let p = r".?(?P<g0>.)?x*";
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"bx").unwrap();
-        assert_eq!(caps[0].spans()[0], Some((0, 2)), "{mode:?}: {caps:?}");
-        assert_eq!(caps[0].spans()[1], Some((1, 2)), "{mode:?}: g0 should participate, got {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 2)), "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((1, 2)),
+            "{mode:?}: g0 should participate, got {caps:?}"
+        );
     }
 
     // Must generalize across a `{m,n}`-desugared chain of stacked bounded
     // optionals sharing one synthetic tag pair, and across a chain of
     // several DIFFERENT-class bounded predecessors in front of the capture.
-    let re = Regex::with_options(r".{0,3}(?P<g0>.+)?[^a]+", RegexOptions::default().unicode(UnicodeMode::Ascii)).unwrap();
+    let re = Regex::with_options(
+        r".{0,3}(?P<g0>.+)?[^a]+",
+        RegexOptions::default().unicode(UnicodeMode::Ascii),
+    )
+    .unwrap();
     let caps = re.captures_all(b"abcdef").unwrap();
-    assert_eq!(caps[0].spans()[1], Some((3, 5)), "g0 should participate, got {caps:?}");
+    assert_eq!(
+        caps.get(0).unwrap().spans()[1],
+        Some((3, 5)),
+        "g0 should participate, got {caps:?}"
+    );
 
-    let re = Regex::with_options(r"[^b]*a{0,2}.?(?P<g0>:)?[^bb]{2,4}b+.+", RegexOptions::default().unicode(UnicodeMode::Ascii)).unwrap();
+    let re = Regex::with_options(
+        r"[^b]*a{0,2}.?(?P<g0>:)?[^bb]{2,4}b+.+",
+        RegexOptions::default().unicode(UnicodeMode::Ascii),
+    )
+    .unwrap();
     let caps = re.captures_all(b"ccab:-:b-").unwrap();
-    assert_eq!(caps[0].spans()[1], Some((4, 5)), "g0 should participate, got {caps:?}");
+    assert_eq!(
+        caps.get(0).unwrap().spans()[1],
+        Some((4, 5)),
+        "g0 should participate, got {caps:?}"
+    );
 }
 
 #[test]
-fn all_or_nothing_leading_optional_group_does_not_falsely_compete_with_a_following_optional_capture() {
+fn all_or_nothing_leading_optional_group_does_not_falsely_compete_with_a_following_optional_capture(
+) {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         // `(?:aa)?` is all or nothing. it must decline here, and once declined `g1` gets
         // the freed byte before `a+`.
-        let re = Regex::with_options(r"(?:aa)?(?P<g1>a)?a+", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r"(?:aa)?(?P<g1>a)?a+",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"aa").unwrap();
-        assert_eq!(caps[0].spans()[0], Some((0, 2)), "{mode:?}: {caps:?}");
-        assert_eq!(caps[0].spans()[1], Some((0, 1)), "{mode:?}: g1 should participate, got {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 2)), "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((0, 1)),
+            "{mode:?}: g1 should participate, got {caps:?}"
+        );
 
         // Same shape, but the leading group is itself capturing - must
         // decline (no partial value forces it to give up entirely) while
         // `g1` still participates.
-        let re = Regex::with_options(r"(?P<g0>aa)?(?P<g1>a)?a+", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r"(?P<g0>aa)?(?P<g1>a)?a+",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"aa").unwrap();
-        assert_eq!(caps[0].spans()[1], None, "{mode:?}: g0 should decline, got {caps:?}");
-        assert_eq!(caps[0].spans()[2], Some((0, 1)), "{mode:?}: g1 should participate, got {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            None,
+            "{mode:?}: g0 should decline, got {caps:?}"
+        );
+        assert_eq!(
+            caps.get(0).unwrap().spans()[2],
+            Some((0, 1)),
+            "{mode:?}: g1 should participate, got {caps:?}"
+        );
 
         // A *genuine* single-byte-granularity bounded optional predecessor
         // still wins the tie over the following optional capture, unlike the
         // all-or-nothing multi-byte case above.
-        for pat in [r"a{0,1}(?P<g0>a{1,3})?", r"a{0,2}(?P<g0>a{1,3})?", r"a{0,3}(?P<g0>a{1,3})?", r"a?(?P<g0>a{1,3})?"] {
+        for pat in [
+            r"a{0,1}(?P<g0>a{1,3})?",
+            r"a{0,2}(?P<g0>a{1,3})?",
+            r"a{0,3}(?P<g0>a{1,3})?",
+            r"a?(?P<g0>a{1,3})?",
+        ] {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
-            assert_eq!(re.captures_all(b"a").unwrap()[0].spans()[1], None, "{mode:?} pat={pat}");
+            assert_eq!(
+                re.captures_all(b"a").unwrap().get(0).unwrap().spans()[1],
+                None,
+                "{mode:?} pat={pat}"
+            );
         }
     }
 }
@@ -8345,34 +9143,73 @@ fn all_or_nothing_leading_optional_group_does_not_falsely_compete_with_a_followi
 #[test]
 fn hash_consed_synthetic_quantifier_tag_not_misattributed_across_group_boundary() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         // g1's body only holds at `$`, impossible before a mandatory `.+`, so it always
         // declines. the first `.+` takes `a` and `c`, leaving `b` for the second, so g2
         // declines too.
-        let re = Regex::with_options(r"(?P<g1>$.*)?.+(?P<g2>c+)?.+", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r"(?P<g1>$.*)?.+(?P<g2>c+)?.+",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"acb").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 3)), None, None], "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((0, 3)), None, None],
+            "{mode:?}: {caps:?}"
+        );
 
         // A non-trivial body inside the always-declining leading group
         // (still anchor-gated to end-of-string) reproduces identically.
-        let re = Regex::with_options(r"(?P<g1>a*$.*)?.+(?P<g2>c+)?.+", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r"(?P<g1>a*$.*)?.+(?P<g2>c+)?.+",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"acb").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 3)), None, None], "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((0, 3)), None, None],
+            "{mode:?}: {caps:?}"
+        );
 
         // A leading group anchored to \A instead of $ CAN meaningfully
         // compete at position 0 and correctly should participate.
-        let re = Regex::with_options(r"(?P<g1>\A.*)?.+(?P<g2>c+)?.+", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r"(?P<g1>\A.*)?.+(?P<g2>c+)?.+",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"acb").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 3)), Some((0, 1)), None], "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((0, 3)), Some((0, 1)), None],
+            "{mode:?}: {caps:?}"
+        );
 
         // The original already-fixed bare shape (no leading group at
         // all) must remain correct.
-        let re = Regex::with_options(r".+(?P<g2>c+)?.+", RegexOptions::default().unicode(mode)).unwrap();
-        assert_eq!(re.captures_all(b"acb").unwrap()[0].spans(), &[Some((0, 3)), None], "{mode:?}");
+        let re =
+            Regex::with_options(r".+(?P<g2>c+)?.+", RegexOptions::default().unicode(mode)).unwrap();
+        assert_eq!(
+            re.captures_all(b"acb").unwrap().get(0).unwrap().spans(),
+            &[Some((0, 3)), None],
+            "{mode:?}"
+        );
 
         // An unrelated forced-decline family repro must remain fixed.
-        let re = Regex::with_options(r"a*(?P<g0>b)?b+", RegexOptions::default().unicode(mode)).unwrap();
-        assert_eq!(re.captures_all(b"bb").unwrap()[0].spans(), &[Some((0, 2)), Some((0, 1))], "{mode:?}");
+        let re =
+            Regex::with_options(r"a*(?P<g0>b)?b+", RegexOptions::default().unicode(mode)).unwrap();
+        assert_eq!(
+            re.captures_all(b"bb").unwrap().get(0).unwrap().spans(),
+            &[Some((0, 2)), Some((0, 1))],
+            "{mode:?}"
+        );
     }
 }
 
@@ -8381,28 +9218,47 @@ fn bounded_optional_predecessor_through_a_multi_atom_same_class_chain_still_comp
     // `[^b]?` is separated from g0 by `.{2}`, a chain of two `Concat` steps. `[^b]?`
     // taking byte 0 or declining reach the same total length. the leading atom wins.
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
-        let re = Regex::with_options(r"[^b]?.{2}(?P<g0>.)?", RegexOptions::default().unicode(mode)).unwrap();
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
+        let re = Regex::with_options(
+            r"[^b]?.{2}(?P<g0>.)?",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"abc").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 3)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 3)), None], "{mode:?}: {caps:?}");
 
         // A longer same-class chain (three width-1 atoms, `.{3}`) must
         // extend the same way.
-        let re = Regex::with_options(r"[^b]?.{3}(?P<g0>.)?", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r"[^b]?.{3}(?P<g0>.)?",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"abcd").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 4)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 4)), None], "{mode:?}: {caps:?}");
 
         // The single-atom (chain length 1) shape must remain correct too.
-        let re = Regex::with_options(r"[^c]?.(?P<g0>.)?", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(r"[^c]?.(?P<g0>.)?", RegexOptions::default().unicode(mode))
+            .unwrap();
         let caps = re.captures_all(b"ab").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 2)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 2)), None], "{mode:?}: {caps:?}");
 
         // An UNBOUNDED-predecessor repro (through the same
         // `.{2}` chain shape, tied against a trailing unbounded absorber)
         // must still let `g0` participate.
-        let re = Regex::with_options(r"a+.{2}(?P<g0>a)?.+", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(r"a+.{2}(?P<g0>a)?.+", RegexOptions::default().unicode(mode))
+            .unwrap();
         let caps = re.captures_all(b"a:aaa").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 5)), Some((3, 4))], "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((0, 5)), Some((3, 4))],
+            "{mode:?}: {caps:?}"
+        );
     }
 }
 
@@ -8412,34 +9268,54 @@ fn hash_consed_synthetic_quantifier_tag_shared_across_unrelated_concat_scopes_no
     // but sit in unrelated `Concat` scopes and must not share runtime bookkeeping. the
     // leading `.*` takes all of "bb", leaving nothing for g0.
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
-        let re = Regex::with_options(r".*(?P<g0>[^.].*)?a", RegexOptions::default().unicode(mode)).unwrap();
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
+        let re = Regex::with_options(r".*(?P<g0>[^.].*)?a", RegexOptions::default().unicode(mode))
+            .unwrap();
         let caps = re.captures_all(b"bba").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 3)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 3)), None], "{mode:?}: {caps:?}");
 
         // `.+` in place of the leading `.*` reproduces identically.
-        let re = Regex::with_options(r".+(?P<g0>[^.].*)?a", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(r".+(?P<g0>[^.].*)?a", RegexOptions::default().unicode(mode))
+            .unwrap();
         let caps = re.captures_all(b"bba").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 3)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 3)), None], "{mode:?}: {caps:?}");
 
         // `g0`'s own nested star as `.+` instead of `.*` reproduces too.
-        let re = Regex::with_options(r".*(?P<g0>[^.].+)?a", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(r".*(?P<g0>[^.].+)?a", RegexOptions::default().unicode(mode))
+            .unwrap();
         let caps = re.captures_all(b"bbca").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 4)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 4)), None], "{mode:?}: {caps:?}");
 
         // A mandatory leading `[^.]` ahead of the outer `.*` (so the shared
         // `Star(dot)` node's OUTER occurrence is not the very first atom in
         // the pattern) still must not leak the conflated tag.
-        let re = Regex::with_options(r"[^.].*(?P<g0>[^.].*)?a", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r"[^.].*(?P<g0>[^.].*)?a",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"bcbba").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 5)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 5)), None], "{mode:?}: {caps:?}");
 
         // The always-declining `g0` nested one level deeper inside another
         // capture (`g1`) must still resolve correctly - `g1` itself
         // participates (it wraps the mandatory trailing `a`).
-        let re = Regex::with_options(r".*(?P<g1>(?P<g0>[^.].*)?a)", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r".*(?P<g1>(?P<g0>[^.].*)?a)",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"bba").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 3)), Some((2, 3)), None], "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((0, 3)), Some((2, 3)), None],
+            "{mode:?}: {caps:?}"
+        );
     }
 }
 
@@ -8457,41 +9333,68 @@ fn addendum_fix_must_not_break_legitimate_reuse_between_sibling_union_arms() {
         ] {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(b":").unwrap();
-            assert_eq!(caps[0].spans(), &[Some((0, 1)), None], "{mode:?} {pat}: {caps:?}");
+            assert_eq!(
+                caps.get(0).unwrap().spans(),
+                &[Some((0, 1)), None],
+                "{mode:?} {pat}: {caps:?}"
+            );
         }
     }
 }
 
 #[test]
-fn trailing_quantifier_sharing_a_class_with_an_intervening_mandatory_atom_declines_when_ambiguous() {
+fn trailing_quantifier_sharing_a_class_with_an_intervening_mandatory_atom_declines_when_ambiguous()
+{
     // `.+` (leftmost) maximizes to 4 chars, leaving nothing for `g0`; a
     // shorter `.+` giving g0 a span is forbidden by rule 6a. Same for `c*`
     // below. Verified against V8 and glibc.
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
-        let re = Regex::with_options(r".+[bc](?P<g0>a{2})?b{0,2}", RegexOptions::default().unicode(mode)).unwrap();
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
+        let re = Regex::with_options(
+            r".+[bc](?P<g0>a{2})?b{0,2}",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"abaab").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 5)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 5)), None], "{mode:?}: {caps:?}");
 
         // `?` (not just `{0,2}`) on the shared-literal trailing target
         // reproduces identically.
-        let re = Regex::with_options(r".+[bc](?P<g0>a{2})?b?", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r".+[bc](?P<g0>a{2})?b?",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"abaab").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 5)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 5)), None], "{mode:?}: {caps:?}");
 
         // The trailing quantifier's class being DISJOINT from the
         // intervening atom does NOT change anything: `c*` still maximizes
         // first and `g0` still declines.
-        let re = Regex::with_options(r"c*.(?P<g0>a)?", RegexOptions::default().unicode(mode)).unwrap();
+        let re =
+            Regex::with_options(r"c*.(?P<g0>a)?", RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"ca").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 2)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 2)), None], "{mode:?}: {caps:?}");
 
         // Here there is no genuine ambiguity: `[bc]` has no other byte to
         // bind to (no more b/c in the input), so `.+`=1 is the only valid
         // decomposition and `g0` legitimately participates.
-        let re = Regex::with_options(r".+[bc](?P<g0>a{2})?x{0,2}", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r".+[bc](?P<g0>a{2})?x{0,2}",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"abaax").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 5)), Some((2, 4))], "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((0, 5)), Some((2, 4))],
+            "{mode:?}: {caps:?}"
+        );
     }
 }
 
@@ -8500,27 +9403,45 @@ fn negative_lookahead_with_a_single_byte_body_stays_transparent_to_predecessor_r
     // `(?!X)` compiles to a complement rewrite with min length 0 whatever `X` is. in
     // `[^b]+(?!z)(?P<g0>a)?` on "aab" the `[^b]+` still takes both `a`s and g0 declines.
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
-        let re = Regex::with_options(r"[^b]+(?!z)(?P<g0>a)?", RegexOptions::default().unicode(mode)).unwrap();
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
+        let re = Regex::with_options(
+            r"[^b]+(?!z)(?P<g0>a)?",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"aab").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 2)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 2)), None], "{mode:?}: {caps:?}");
 
         // A bounded-repeat body on `g0` reproduces identically.
-        let re = Regex::with_options(r"[^b]+(?!z)(?P<g0>a{1,3})?", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r"[^b]+(?!z)(?P<g0>a{1,3})?",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"aab").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 2)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 2)), None], "{mode:?}: {caps:?}");
 
         // A leading optional atom ahead of the unbounded quantifier must not
         // change anything.
-        let re = Regex::with_options(r"\.?[^b]+(?!z)(?P<g0>a)?", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r"\.?[^b]+(?!z)(?P<g0>a)?",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"aab").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 2)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 2)), None], "{mode:?}: {caps:?}");
 
         // The pre-existing positive-lookahead passthrough must
         // remain unaffected by this fix.
-        let re = Regex::with_options(r".+(?=.).(?P<g0>.)?", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(r".+(?=.).(?P<g0>.)?", RegexOptions::default().unicode(mode))
+            .unwrap();
         let caps = re.captures_all(b"aaa").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 3)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 3)), None], "{mode:?}: {caps:?}");
     }
 }
 
@@ -8530,7 +9451,12 @@ fn optional_lookahead_before_unsatisfiable_width_lookbehind_never_matches() {
     // used to report a zero-width match at offset 8, past the end.
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let p = r"(?=c)?(?<=a{3}.{3})";
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(p, RegexOptions::default().unicode(mode)).unwrap();
         let got = re.find_all(b"-.aaa").unwrap();
         assert!(got.is_empty(), "{mode:?}: {got:?}");
@@ -8538,39 +9464,74 @@ fn optional_lookahead_before_unsatisfiable_width_lookbehind_never_matches() {
 }
 
 #[test]
-fn leading_bounded_optional_donation_risk_must_not_force_a_wide_range_optional_capture_to_fully_decline() {
+fn leading_bounded_optional_donation_risk_must_not_force_a_wide_range_optional_capture_to_fully_decline(
+) {
     // `.?(?P<g0>.{2,4})?.+` on "abcd": `.?` can give up one byte, g0 would need two, so
     // the resolution must compare amounts, not just shared byte classes. V8 agrees on
     // g0=(1,3).
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
-        let re = Regex::with_options(r".?(?P<g0>.{2,4})?.+", RegexOptions::default().unicode(mode)).unwrap();
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
+        let re = Regex::with_options(
+            r".?(?P<g0>.{2,4})?.+",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"abcd").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 4)), Some((1, 3))], "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((0, 4)), Some((1, 3))],
+            "{mode:?}: {caps:?}"
+        );
 
         // A fixed-width body (range width 0) and a narrower range (width 1)
         // must give the identical answer.
-        let re = Regex::with_options(r".?(?P<g0>.{2,2})?.+", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r".?(?P<g0>.{2,2})?.+",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"abcd").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 4)), Some((1, 3))], "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((0, 4)), Some((1, 3))],
+            "{mode:?}: {caps:?}"
+        );
 
-        let re = Regex::with_options(r".?(?P<g0>.{1,2})?.+", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r".?(?P<g0>.{1,2})?.+",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"abcd").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 4)), Some((1, 3))], "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((0, 4)), Some((1, 3))],
+            "{mode:?}: {caps:?}"
+        );
 
         // The shape above (where full decline really is correct, since
         // there's nothing left for `g0` at all once `a?` takes the one
         // available byte) must stay unaffected.
-        let re = Regex::with_options(r"a?(?P<g0>a{1,3})?", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(r"a?(?P<g0>a{1,3})?", RegexOptions::default().unicode(mode))
+            .unwrap();
         let caps = re.captures_all(b"a").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 1)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 1)), None], "{mode:?}: {caps:?}");
 
         // A shape with a leading quantifier that has its OWN
         // flexibility, legitimately outranking `g0` and forcing a genuine
         // full decline) must also stay unaffected.
-        let re = Regex::with_options(r".{1,4}.{3}(?P<g0>.{2,5})?", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r".{1,4}.{3}(?P<g0>.{2,5})?",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"a:.b.-").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 6)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 6)), None], "{mode:?}: {caps:?}");
     }
 }
 
@@ -8580,59 +9541,109 @@ fn optional_single_char_capture_declines_when_a_trailing_bounded_repeat_follows_
     // fixed obstacle. `.?` can grow by one byte at most and must not be treated like a
     // star that relocates freely. V8 agrees on g0=(2,3).
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
-        let re = Regex::with_options(r".?.(?P<g0>:)?[^a-]{1,2}", RegexOptions::default().unicode(mode)).unwrap();
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
+        let re = Regex::with_options(
+            r".?.(?P<g0>:)?[^a-]{1,2}",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"c::c").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 4)), Some((2, 3))], "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((0, 4)), Some((2, 3))],
+            "{mode:?}: {caps:?}"
+        );
 
         // Range width 1 must stay unaffected.
-        let re = Regex::with_options(r".?.(?P<g0>:)?[^a-]{1,1}", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r".?.(?P<g0>:)?[^a-]{1,1}",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"c::c").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 4)), Some((2, 3))], "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((0, 4)), Some((2, 3))],
+            "{mode:?}: {caps:?}"
+        );
 
         // A wider corpus-shaped repro: same mechanism, a longer leading
         // chain (`b+.{0,3}[^.]`) and a wider trailing range (`{1,4}`).
-        let re = Regex::with_options(r"b+.{0,3}[^.](?P<g0>:)?[^a-]{1,4}", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r"b+.{0,3}[^.](?P<g0>:)?[^a-]{1,4}",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"ab.caa::c-c").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((1, 9)), Some((6, 7))], "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((1, 9)), Some((6, 7))],
+            "{mode:?}: {caps:?}"
+        );
 
         // The no-intervening-mandatory-atom shape (`a?`
         // directly beside `g0`) must stay unaffected: `a?` has
         // nothing left to donate once it takes the one available byte.
-        let re = Regex::with_options(r"a?(?P<g0>a{1,3})?", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(r"a?(?P<g0>a{1,3})?", RegexOptions::default().unicode(mode))
+            .unwrap();
         let caps = re.captures_all(b"a").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 1)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 1)), None], "{mode:?}: {caps:?}");
 
         // The bounded-predecessor shape (a mandatory intervening
         // atom, but the predecessor has room to grow in the
         // decomposition being tested) must still correctly decline.
-        let re = Regex::with_options(r"c?.(?P<g0>a)?", RegexOptions::default().unicode(mode)).unwrap();
+        let re =
+            Regex::with_options(r"c?.(?P<g0>a)?", RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"ca").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 2)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 2)), None], "{mode:?}: {caps:?}");
 
-        let re = Regex::with_options(r"c{0,3}.(?P<g0>a)?", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(r"c{0,3}.(?P<g0>a)?", RegexOptions::default().unicode(mode))
+            .unwrap();
         let caps = re.captures_all(b"ca").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 2)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 2)), None], "{mode:?}: {caps:?}");
 
         // `.{1,4}` desugars to a mandatory rep plus three chained optional reps, so the
         // predecessor's capacity is a chain. `.{1,4}.{3}` takes all 6 bytes and g0
         // declines, same as V8 and fancy-regex.
-        let re = Regex::with_options(r".{1,4}.{3}(?P<g0>.{2,5})?", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r".{1,4}.{3}(?P<g0>.{2,5})?",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"a:.b.-").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 6)), None], "{mode:?}: {caps:?}");
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 6)), None], "{mode:?}: {caps:?}");
     }
 }
 
 #[test]
-fn mandatory_capture_with_wildcard_then_distinct_literal_body_blocks_a_following_optional_capture() {
+fn mandatory_capture_with_wildcard_then_distinct_literal_body_blocks_a_following_optional_capture()
+{
     // `(?P<g0>.?b?)(?P<g1>.)?[^a]?a` on "a.a": g0 takes (0,1). g1 taking "." and `[^a]?`
     // declining ties with the reverse. V8 and fancy-regex agree the first optional
     // element (g1) claims it.
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
-        let re = Regex::with_options(r"(?P<g0>.?b?)(?P<g1>.)?[^a]?a", RegexOptions::default().unicode(mode)).unwrap();
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
+        let re = Regex::with_options(
+            r"(?P<g0>.?b?)(?P<g1>.)?[^a]?a",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"a.a").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 3)), Some((0, 1)), Some((1, 2))], "{mode:?}: {caps:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((0, 3)), Some((0, 1)), Some((1, 2))],
+            "{mode:?}: {caps:?}"
+        );
     }
 }
 
@@ -8641,13 +9652,20 @@ fn top_level_union_arm_order_between_differently_tagged_arms() {
     use resharp::{Regex, RegexOptions};
     let a = r"(?:\z)+(?:(?<g0>(?:c|a)))?(?:(?<g1>(?:[bc])*)|(?:c)*(?:(?<g2>\:))?)";
     let b = r"(?:\z)+(?:(?<g0>(?:c|a)))?(?:(?:c)*(?:(?<g2>\:))?|(?<g1>(?:[bc])*))";
-    for input in [b"".as_slice(), b":".as_slice(), b"-:".as_slice(), b":bb".as_slice(), b"-b::".as_slice(), b"cc:-:a".as_slice()] {
+    for input in [
+        b"".as_slice(),
+        b":".as_slice(),
+        b"-:".as_slice(),
+        b":bb".as_slice(),
+        b"-b::".as_slice(),
+        b"cc:-:a".as_slice(),
+    ] {
         let ra = Regex::with_options(a, RegexOptions::default()).unwrap();
         let rb = Regex::with_options(b, RegexOptions::default()).unwrap();
         let ca = ra.captures_all(input).unwrap();
         let cb = rb.captures_all(input).unwrap();
-        let g1a = ca[0].name("g1").map(|m| (m.start, m.end));
-        let g1b = cb[0].name("g1").map(|m| (m.start, m.end));
+        let g1a = ca.get(0).unwrap().name("g1").map(|m| (m.start, m.end));
+        let g1b = cb.get(0).unwrap().name("g1").map(|m| (m.start, m.end));
         assert_eq!(g1a, g1b, "input={input:?} a={ca:?} b={cb:?}");
     }
 }
@@ -8665,8 +9683,8 @@ fn lookahead_arm_order_inside_nested_union_before_optional_capture() {
         let rb = Regex::with_options(b, RegexOptions::default()).unwrap();
         let ca = ra.captures_all(input).unwrap();
         let cb = rb.captures_all(input).unwrap();
-        let g0a = ca[0].name("g0").map(|m| (m.start, m.end));
-        let g0b = cb[0].name("g0").map(|m| (m.start, m.end));
+        let g0a = ca.get(0).unwrap().name("g0").map(|m| (m.start, m.end));
+        let g0b = cb.get(0).unwrap().name("g0").map(|m| (m.start, m.end));
         assert_eq!(g0a, g0b, "input={input:?} a={ca:?} b={cb:?}");
         assert_eq!(g0a, None, "input={input:?} a={ca:?}");
     }
@@ -8675,8 +9693,17 @@ fn lookahead_arm_order_inside_nested_union_before_optional_capture() {
 #[test]
 fn captures_all_no_exponential_blowup_with_unrelated_optional_group_before_bounded_repeat_anchor() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
-        let re = Regex::with_options(r"(?P<g0>a)?.{0,30}\z", RegexOptions::default().unicode(mode)).unwrap();
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
+        let re = Regex::with_options(
+            r"(?P<g0>a)?.{0,30}\z",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         // warm up the capture DFA (pattern-dependent, not input-length-dependent
         // compile cost) before timing, so the assertion below isolates growth
         // with INPUT length specifically - the actual DoS-relevant dimension.
@@ -8690,16 +9717,21 @@ fn captures_all_no_exponential_blowup_with_unrelated_optional_group_before_bound
             "{mode:?}: captures_all on a warmed-up DFA took {:?}, expected sub-2s",
             t.elapsed()
         );
-        assert_eq!(caps.len(), 2, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans(), &[Some((4970, 5000)), None], "{mode:?}");
-        assert_eq!(caps[1].spans(), &[Some((5000, 5000)), None], "{mode:?}");
+        assert_eq!(
+            caps.len(),
+            2,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans(), &[Some((4970, 5000)), None], "{mode:?}");
+        assert_eq!(caps.get(1).unwrap().spans(), &[Some((5000, 5000)), None], "{mode:?}");
     }
 
     let re = Regex::new(r"(?P<g0>a)?.{0,30}\z").unwrap();
     let caps = re.captures_all(b"//! T").unwrap();
     assert_eq!(caps.len(), 2);
-    assert_eq!(caps[0].spans(), &[Some((0, 5)), None]);
-    assert_eq!(caps[1].spans(), &[Some((5, 5)), None]);
+    assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 5)), None]);
+    assert_eq!(caps.get(1).unwrap().spans(), &[Some((5, 5)), None]);
 }
 
 #[test]
@@ -8708,14 +9740,23 @@ fn captures_all_bound_driven_blowup_stays_near_quadratic_not_higher_order() {
     // DFA transition work must not grow with the quantifier bound independent of input
     // length. growth from bound=60 to bound=100 stays well under quartic. bound=100 is the
     // most the default test thread stack handles.
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let hay = vec![b'a'; 20];
-        let small = Regex::with_options(r"(?P<g0>x)?a{0,60}", RegexOptions::default().unicode(mode)).unwrap();
+        let small =
+            Regex::with_options(r"(?P<g0>x)?a{0,60}", RegexOptions::default().unicode(mode))
+                .unwrap();
         let t0 = std::time::Instant::now();
         small.captures_all(&hay).unwrap();
         let small_elapsed = t0.elapsed();
 
-        let large = Regex::with_options(r"(?P<g0>x)?a{0,100}", RegexOptions::default().unicode(mode)).unwrap();
+        let large =
+            Regex::with_options(r"(?P<g0>x)?a{0,100}", RegexOptions::default().unicode(mode))
+                .unwrap();
         let t1 = std::time::Instant::now();
         large.captures_all(&hay).unwrap();
         let large_elapsed = t1.elapsed();
@@ -8736,7 +9777,12 @@ fn captures_all_bound_driven_blowup_stays_near_quadratic_not_higher_order() {
 #[test]
 fn lookahead_wrapping_a_bare_unfused_line_start_anchor_compiles_and_matches() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let re = Regex::with_options(r"(?=^)abc", RegexOptions::default().unicode(mode)).unwrap();
         let got = re.find_all(b"abc\nabc").unwrap();
         assert_eq!(
@@ -8756,10 +9802,13 @@ fn lookahead_wrapping_a_bare_unfused_line_start_anchor_compiles_and_matches() {
 
 #[test]
 fn lookahead_wrapping_line_start_anchor_after_a_star_is_still_correctly_rejected() {
-    // `a*(?=^)` is the same shape as `a*^`: a lookbehind-derived anchor not at a constant
-    // offset from a star. both must be rejected with `UnsupportedPattern`.
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         let opts = RegexOptions::default().unicode(mode);
         let err_star_caret = match Regex::with_options("a*^", opts) {
             Err(e) => e,
@@ -8771,42 +9820,58 @@ fn lookahead_wrapping_line_start_anchor_after_a_star_is_still_correctly_rejected
             Ok(_) => panic!("{mode:?}: expected a*(?=^) to be rejected"),
         };
         assert!(
-            matches!(
-                err_star_caret,
-                resharp::Error::Algebra(resharp_algebra::ResharpError::UnsupportedPattern)
-            ),
+            matches!(err_star_caret, resharp::Error::UnsupportedInMultiline),
             "{mode:?}: {err_star_caret:?}"
         );
         assert!(
-            matches!(
-                err_star_la,
-                resharp::Error::Algebra(resharp_algebra::ResharpError::UnsupportedPattern)
-            ),
+            matches!(err_star_la, resharp::Error::UnsupportedInMultiline),
             "{mode:?}: {err_star_la:?}"
         );
     }
 }
 
 #[test]
-fn star_of_alternation_maximizes_its_own_reachable_extent_across_all_iteration_counts() {
+fn star_of_union_maximizes_its_own_reachable_extent_across_all_iteration_counts() {
     // `(?:[^:b]b*|.*[^b].)*` on ":-b.bb:" reaches 6 via two iterations [0,3)[3,6). the
     // star is leftmost, so it is maximized to 6 over all decompositions, leaving g3=(6,7).
     // glibc, V8 and `regex` report (5,7) because they commit greedily per iteration.
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
-        let re = Regex::with_options(r"(?:[^:b]b*|.*[^b].)*\.?(?P<g3>.+)", RegexOptions::default().unicode(mode)).unwrap();
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
+        let re = Regex::with_options(
+            r"(?:[^:b]b*|.*[^b].)*\.?(?P<g3>.+)",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b":-b.bb:").unwrap();
-        assert_eq!(caps[0].spans(), vec![Some((0, 7)), Some((6, 7))], "{mode:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            vec![Some((0, 7)), Some((6, 7))],
+            "{mode:?}"
+        );
     }
 }
 
 #[test]
-fn unbounded_star_before_a_tied_alternation_containing_a_capture_behind_a_consuming_atom_declines() {
+fn unbounded_star_before_a_tied_union_containing_a_capture_behind_a_consuming_atom_declines() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
     for pat in [r".+(?:b|.(?P<g0>))?", r".+(?:.(?P<g0>)|b)?"] {
-        for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+        for mode in [
+            UnicodeMode::Ascii,
+            UnicodeMode::Default,
+            UnicodeMode::Full,
+            UnicodeMode::Javascript,
+        ] {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
-            assert_eq!(re.captures_all(b"ab").unwrap()[0].spans(), vec![Some((0, 2)), None], "{pat} {mode:?}");
+            assert_eq!(
+                re.captures_all(b"ab").unwrap().get(0).unwrap().spans(),
+                vec![Some((0, 2)), None],
+                "{pat} {mode:?}"
+            );
         }
     }
 }
@@ -8814,8 +9879,17 @@ fn unbounded_star_before_a_tied_alternation_containing_a_capture_behind_a_consum
 #[test]
 fn self_referential_star_of_lookahead_does_not_corrupt_match_end_or_panic() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
-        let re = Regex::with_options(r"x?(?=b|(?=.)(?=.)*)", RegexOptions::default().unicode(mode)).unwrap();
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
+        let re = Regex::with_options(
+            r"x?(?=b|(?=.)(?=.)*)",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let ms = re.find_all(b"aa").unwrap();
         for m in &ms {
             assert!(m.start <= m.end, "{mode:?}: inverted match {m:?}");
@@ -8826,11 +9900,23 @@ fn self_referential_star_of_lookahead_does_not_corrupt_match_end_or_panic() {
             "{mode:?}"
         );
 
-        let re2 = Regex::with_options(r"x?(?P<g0>(?=b|(?=.)(?=.)*))", RegexOptions::default().unicode(mode)).unwrap();
+        let re2 = Regex::with_options(
+            r"x?(?P<g0>(?=b|(?=.)(?=.)*))",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re2.captures_all(b"aa").unwrap();
         assert_eq!(caps.len(), 2, "{mode:?}");
-        assert_eq!(caps[0].spans(), vec![Some((0, 0)), Some((0, 0))], "{mode:?}");
-        assert_eq!(caps[1].spans(), vec![Some((1, 1)), Some((1, 1))], "{mode:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            vec![Some((0, 0)), Some((0, 0))],
+            "{mode:?}"
+        );
+        assert_eq!(
+            caps.get(1).unwrap().spans(),
+            vec![Some((1, 1)), Some((1, 1))],
+            "{mode:?}"
+        );
 
         // Original fuzzer-discovered pattern this was reduced from - just
         // needs to compile and run to completion without panicking.
@@ -8847,10 +9933,27 @@ fn g1_does_not_participate_on_homogeneous_run() {
     // not just the first one found. Verified against V8/fancy-regex/the
     // Rust `regex` crate/glibc `regexec`.
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
-        let re = Regex::with_options(r"(?:a+|b+)(?P<g1>.)?", RegexOptions::default().unicode(mode)).unwrap();
-        assert_eq!(re.captures_all(b"aa").unwrap()[0].spans(), vec![Some((0, 2)), None], "{mode:?}");
-        assert_eq!(re.captures_all(b"bb").unwrap()[0].spans(), vec![Some((0, 2)), None], "{mode:?}");
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
+        let re = Regex::with_options(
+            r"(?:a+|b+)(?P<g1>.)?",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
+        assert_eq!(
+            re.captures_all(b"aa").unwrap().get(0).unwrap().spans(),
+            vec![Some((0, 2)), None],
+            "{mode:?}"
+        );
+        assert_eq!(
+            re.captures_all(b"bb").unwrap().get(0).unwrap().spans(),
+            vec![Some((0, 2)), None],
+            "{mode:?}"
+        );
     }
 }
 
@@ -8860,9 +9963,19 @@ fn mixed_boundary_run_already_correctly_lets_g1_participate() {
     // (that would switch arms mid-run), so g1 takes it. merging the arms' leading classes
     // (previous test) must not regress this.
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let re = Regex::with_options(r"(?:a+|b+)(?P<g1>.)?", RegexOptions::default().unicode(UnicodeMode::Ascii)).unwrap();
-    assert_eq!(re.captures_all(b"ab").unwrap()[0].spans(), vec![Some((0, 2)), Some((1, 2))]);
-    assert_eq!(re.captures_all(b"ba").unwrap()[0].spans(), vec![Some((0, 2)), Some((1, 2))]);
+    let re = Regex::with_options(
+        r"(?:a+|b+)(?P<g1>.)?",
+        RegexOptions::default().unicode(UnicodeMode::Ascii),
+    )
+    .unwrap();
+    assert_eq!(
+        re.captures_all(b"ab").unwrap().get(0).unwrap().spans(),
+        vec![Some((0, 2)), Some((1, 2))]
+    );
+    assert_eq!(
+        re.captures_all(b"ba").unwrap().get(0).unwrap().spans(),
+        vec![Some((0, 2)), Some((1, 2))]
+    );
 }
 
 #[test]
@@ -8872,8 +9985,17 @@ fn bounded_repeat_of_lookahead_plus_union_does_not_underflow_match_end() {
     // rel and the outer rel count the same der() steps, so init_metadata must not add
     // them. doing so underflowed `pos - rel` in collect_max. fancy-regex and V8: (0,1).
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
-        let re = Regex::with_options(r"\.+(?=(?:(?=.{1,4}[^b])+a?|$){1,2})", RegexOptions::default().unicode(mode)).unwrap();
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
+        let re = Regex::with_options(
+            r"\.+(?=(?:(?=.{1,4}[^b])+a?|$){1,2})",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let ms = re.find_all(b".cba").unwrap();
         assert_eq!(ms.len(), 1, "{mode:?}: {ms:?}");
         assert_eq!((ms[0].start, ms[0].end), (0, 1), "{mode:?}: {ms:?}");
@@ -8881,12 +10003,22 @@ fn bounded_repeat_of_lookahead_plus_union_does_not_underflow_match_end() {
 }
 
 #[test]
-fn star_of_lookahead_after_a_union_containing_a_different_lookahead_arm_does_not_underflow_match_end() {
+fn star_of_lookahead_after_a_union_containing_a_different_lookahead_arm_does_not_underflow_match_end(
+) {
     // another trigger for the same double-counting: a union with a lookahead arm followed
     // by a star of an unrelated lookahead. V8: (0,1) and (1,1).
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
-        let re = Regex::with_options(r"a?(?=(?:x|(?=a))(?=b*)*)", RegexOptions::default().unicode(mode)).unwrap();
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
+        let re = Regex::with_options(
+            r"a?(?=(?:x|(?=a))(?=b*)*)",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let ms = re.find_all(b"aa").unwrap();
         assert_eq!(
             ms.iter().map(|m| (m.start, m.end)).collect::<Vec<_>>(),
@@ -8901,8 +10033,17 @@ fn union_with_lookahead_arm_followed_by_two_optional_atoms_does_not_produce_malf
     // same defect without any quantified lookahead: a union with a lookahead arm followed
     // by two nested optional atoms. fancy-regex and V8: (0,0) and (1,1).
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
-        let re = Regex::with_options(r"(?=(?:x|(?=.))y?)[-]?", RegexOptions::default().unicode(mode)).unwrap();
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
+        let re = Regex::with_options(
+            r"(?=(?:x|(?=.))y?)[-]?",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let ms = re.find_all(b"cb").unwrap();
         assert_eq!(
             ms.iter().map(|m| (m.start, m.end)).collect::<Vec<_>>(),
@@ -8919,9 +10060,22 @@ fn g1_is_maximized_over_the_full_space_of_decompositions() {
     // taking 2 each give (0,4) and leave 2 for `.{2,4}`. total-extent maximization
     // depends only on the repeat's language, so it is order-invariant.
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
-        let re = Regex::with_options(r"(?P<g1>(?:.{2,3}|c)+).{2,4}", RegexOptions::default().unicode(mode)).unwrap();
-        assert_eq!(re.captures_all(b"aaaaaa").unwrap()[0].spans(), vec![Some((0, 6)), Some((0, 4))], "{mode:?}");
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
+        let re = Regex::with_options(
+            r"(?P<g1>(?:.{2,3}|c)+).{2,4}",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
+        assert_eq!(
+            re.captures_all(b"aaaaaa").unwrap().get(0).unwrap().spans(),
+            vec![Some((0, 6)), Some((0, 4))],
+            "{mode:?}"
+        );
     }
 }
 
@@ -8929,12 +10083,22 @@ fn g1_is_maximized_over_the_full_space_of_decompositions() {
 // the trailing union then sees the empty remainder, a zero-width tie between the g3 arm
 // and the untagged `.*` arm, so g3 participates. V8/fancy-regex flip this with arm order.
 #[test]
-fn trailing_alternation_with_a_trivial_lookahead_branch_corrupts_a_preceding_captures_own_greedy_extent() {
+fn trailing_union_with_a_trivial_lookahead_branch_corrupts_a_preceding_captures_own_greedy_extent()
+{
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
-        let re = Regex::with_options(r"(?P<g2>.+(?P<g1>c)?)(?:.*|(?P<g3>(?=\z)))", RegexOptions::default().unicode(mode)).unwrap();
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
+        let re = Regex::with_options(
+            r"(?P<g2>.+(?P<g1>c)?)(?:.*|(?P<g3>(?=\z)))",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         assert_eq!(
-            re.captures_all(b"cca").unwrap()[0].spans(),
+            re.captures_all(b"cca").unwrap().get(0).unwrap().spans(),
             vec![Some((0, 3)), Some((0, 3)), None, Some((3, 3))],
             "{mode:?}"
         );
@@ -8944,7 +10108,12 @@ fn trailing_alternation_with_a_trivial_lookahead_branch_corrupts_a_preceding_cap
 #[test]
 fn leading_nullable_bounded_predecessor_already_exhausted_still_flagged_risky() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?:[^b]*).?(?P<g2>[.:])?(?P<g5>[.:]{0,2}(?P<g4>b)?)",
@@ -8952,18 +10121,32 @@ fn leading_nullable_bounded_predecessor_already_exhausted_still_flagged_risky() 
         )
         .unwrap();
         let caps = re.captures_all(b"b:.b").unwrap();
-        assert_eq!(caps.len(), 2, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 4)), "{mode:?}");
-        assert_eq!(caps[0].spans()[1], Some((1, 2)), "{mode:?}: g2 must participate, tied byte has no other claimant");
-        assert_eq!(caps[0].spans()[2], Some((2, 4)), "{mode:?}");
-        assert_eq!(caps[0].spans()[3], Some((3, 4)), "{mode:?}");
+        assert_eq!(
+            caps.len(),
+            2,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 4)), "{mode:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((1, 2)),
+            "{mode:?}: g2 must participate, tied byte has no other claimant"
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[2], Some((2, 4)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[3], Some((3, 4)), "{mode:?}");
     }
 }
 
 #[test]
 fn leading_star_with_a_later_landing_point_makes_an_optional_capture_decline() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r".*[b](?P<g0>.)?.+[c:]",
@@ -8971,16 +10154,30 @@ fn leading_star_with_a_later_landing_point_makes_an_optional_capture_decline() {
         )
         .unwrap();
         let caps = re.captures_all(b"bab:.").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 4)), "{mode:?}");
-        assert_eq!(caps[0].spans()[1], Some((1, 2)), "{mode:?}: g0 must participate per rule 6(a)+(b)");
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 4)), "{mode:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((1, 2)),
+            "{mode:?}: g0 must participate per rule 6(a)+(b)"
+        );
     }
 }
 
 #[test]
 fn trailing_optional_capture_in_complex_pattern_reports_zero_width() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?P<g0>b*-?)(?:.?.{2}|[:][.-]{1,4})*.(?P<g1>.?)",
@@ -8988,21 +10185,39 @@ fn trailing_optional_capture_in_complex_pattern_reports_zero_width() {
         )
         .unwrap();
         let caps = re.captures_all(b"c--ca--a:-b").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 11)), "{mode:?}");
-        assert_eq!(caps[0].spans()[1], Some((0, 0)), "{mode:?}: g0 zero-width is acceptable (b* can match empty)");
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 11)), "{mode:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((0, 0)),
+            "{mode:?}: g0 zero-width is acceptable (b* can match empty)"
+        );
         // `.?` always participates, so the only question is where the star stops. its body
         // `.?.{2}` takes 2 or 3, so it reaches 10, leaving `.`=(10,11) and g1 empty at 11.
         // glibc's (0,9) is per-iteration greed (3+3+3) and structure-dependent:
         // `((..)*).(.?)` gives it (0,10), swapping the body for `.?.{2}` drops it to (0,9).
-        assert_eq!(caps[0].spans()[2], Some((11, 11)), "{mode:?}: starred element is maximized by TOTAL extent");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[2],
+            Some((11, 11)),
+            "{mode:?}: starred element is maximized by TOTAL extent"
+        );
     }
 }
 
 #[test]
 fn optional_capture_after_greedy_prefix_reports_zero_width() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r".*a{1,3}(?P<g0>a*.{1})?.+",
@@ -9010,16 +10225,30 @@ fn optional_capture_after_greedy_prefix_reports_zero_width() {
         )
         .unwrap();
         let caps = re.captures_all(b"a:.:.a:c:a").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 10)), "{mode:?}");
-        assert_eq!(caps[0].spans()[1], Some((6, 7)), "{mode:?}: g0 must participate per rule 6(a)");
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 10)), "{mode:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((6, 7)),
+            "{mode:?}: g0 must participate per rule 6(a)"
+        );
     }
 }
 
 #[test]
 fn optional_capture_maximizes_leftmost_before_trailing_lookahead_dot() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?P<g0>a(?:(?:.+.?[-c]|[^:]*)|b+))?.+(?P<g1>(?!-{2}))",
@@ -9027,20 +10256,34 @@ fn optional_capture_maximizes_leftmost_before_trailing_lookahead_dot() {
         )
         .unwrap();
         let caps = re.captures_all(b"a-a-aca-.b").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 10)), "{mode:?}");
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 10)), "{mode:?}");
         // the total (0,10) does not depend on where g0 stops, `.+` takes the rest. g0's
         // body reaches (0,9) (`a` then `[^:]*` over "-a-aca-."), leaving one byte for `.+`
         // and g1 zero-width at the end. g0 is leftmost, so rule 6(b) maximizes it.
         // order-invariant in all four modes.
-        assert_eq!(caps[0].spans()[1], Some((0, 9)), "{mode:?}: g0 span is wrong");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((0, 9)),
+            "{mode:?}: g0 span is wrong"
+        );
     }
 }
 
 #[test]
 fn optional_capture_maximizes_leftmost_before_trailing_lookahead_dot_star() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?P<g0>b*(?:.|:{3}b*.{1})(?:-*|.{2,3}))(?P<g1>(?=.?)).*",
@@ -9048,21 +10291,39 @@ fn optional_capture_maximizes_leftmost_before_trailing_lookahead_dot_star() {
         )
         .unwrap();
         let caps = re.captures_all(b"b::c").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 4)), "{mode:?}");
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 4)), "{mode:?}");
         // the trailing `.*` absorbs whatever g0 leaves, so the total (0,4) is fixed. g0's
         // body reaches the full input (`b*`="b", `.`=":", `.{2,3}`=":c"), so rule 6(b)
         // maximizes it and g1 and `.*` are zero-width at the end. order-invariant in all
         // four modes, unlike glibc/V8.
-        assert_eq!(caps[0].spans()[1], Some((0, 4)), "{mode:?}: g0 span is wrong");
-        assert_eq!(caps[0].spans()[2], Some((4, 4)), "{mode:?}: g1 should be zero-width at the end");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((0, 4)),
+            "{mode:?}: g0 span is wrong"
+        );
+        assert_eq!(
+            caps.get(0).unwrap().spans()[2],
+            Some((4, 4)),
+            "{mode:?}: g1 should be zero-width at the end"
+        );
     }
 }
 
 #[test]
 fn lookahead_group_participates_in_symmetric_union_tie() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r".{1,1}(?::?(?P<g0>-?[^.-]+)?(?P<g1>(?=b{0,2}[:]*))|(?P<g3>(?P<g2>.*-{0,2}))[^ac]{0}:*)",
@@ -9070,21 +10331,35 @@ fn lookahead_group_participates_in_symmetric_union_tie() {
         )
         .unwrap();
         let caps = re.captures_all(b"b:c:b:").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 6)), "{mode:?}");
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 6)), "{mode:?}");
         // both arms consume the whole remainder, a tie. `|` is union, so both arms' groups
         // participate. glibc flips to whichever arm is written first.
-        assert_eq!(caps[0].spans()[1], Some((2, 6)), "{mode:?}: g0 participates - its arm matches too");
-        assert_eq!(caps[0].spans()[2], Some((6, 6)), "{mode:?}: g1 span");
-        assert_eq!(caps[0].spans()[3], Some((1, 6)), "{mode:?}: g3 span");
-        assert_eq!(caps[0].spans()[4], Some((1, 6)), "{mode:?}: g2 span");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((2, 6)),
+            "{mode:?}: g0 participates - its arm matches too"
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[2], Some((6, 6)), "{mode:?}: g1 span");
+        assert_eq!(caps.get(0).unwrap().spans()[3], Some((1, 6)), "{mode:?}: g3 span");
+        assert_eq!(caps.get(0).unwrap().spans()[4], Some((1, 6)), "{mode:?}: g2 span");
     }
 }
 
 #[test]
 fn optional_capture_with_complex_body_maximizes_leftmost_repetition_first() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"[b]?[a]*(?P<g0>.{1}[bc](?:[^-]{3}(?:-+|.{2})+-?|.*$)?)?.+",
@@ -9092,36 +10367,64 @@ fn optional_capture_with_complex_body_maximizes_leftmost_repetition_first() {
         )
         .unwrap();
         let caps = re.captures_all(b"bacbcaa-:aa").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 11)), "{mode:?}");
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 11)), "{mode:?}");
         // rule 6(b) maximizes g0 over all decompositions, giving (2,10). (2,9) would be
         // per-iteration greed on the `+`'s first copy, which this file rejects. glibc and
         // V8 also give (2,10) but flip under arm reorder.
-        assert_eq!(caps[0].spans()[1], Some((2, 10)), "{mode:?}: g0 span");
+        assert_eq!(caps.get(0).unwrap().spans()[1], Some((2, 10)), "{mode:?}: g0 span");
     }
 }
 
 #[test]
-fn minimized_two_stacked_leading_optionals_before_a_dollar_anchored_alternative_arm() {
+fn minimized_two_stacked_leading_optionals_before_a_dollar_anchored_union_arm_arm() {
     // minimized from the case above: needs two leading optional atoms (`b?` then `a*`)
     // before g0 and a `.*$` sibling arm. the `.*$` arm is unused by the winning
     // decomposition but used to corrupt g0's donation tracking and force a decline. glibc
     // confirms g0=(2,4).
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
-        let re = Regex::with_options(r"b?a*(?P<g0>.{2}|.*$)?.+", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r"b?a*(?P<g0>.{2}|.*$)?.+",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"ba::aa").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 6)), "{mode:?}");
-        assert_eq!(caps[0].spans()[1], Some((2, 4)), "{mode:?}: g0 span is wrong");
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 6)), "{mode:?}");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((2, 4)),
+            "{mode:?}: g0 span is wrong"
+        );
     }
 }
 
 #[test]
-fn optional_capture_with_alternation_body_reports_longer_span() {
+fn optional_capture_with_union_body_reports_longer_span() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?P<g0>(?:(?:.b*.|[^a-][.]{1}){1}|(?:b{0}[^a].*|..?[^b]+)(?:[^:.]{1,1}a?-|a[-:]*.?){2,2}b)*)a?",
@@ -9131,19 +10434,29 @@ fn optional_capture_with_alternation_body_reports_longer_span() {
         let caps = re.captures_all(b"bcab.aca").unwrap();
         // `(?P<g0>...)*a?` is nullable, so `captures_all` reports a trailing zero-width
         // match at 8 after the main match, as for any nullable pattern.
-        assert_eq!(caps.len(), 2, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 8)), "{mode:?}");
+        assert_eq!(
+            caps.len(),
+            2,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 8)), "{mode:?}");
         // g0=(0,8)/a?="" and g0=(0,7)/a?="a" tie. g0 is leftmost so rule 6(b) picks the
         // longer. glibc/V8 commit per iteration and are not an oracle here.
-        assert_eq!(caps[0].spans()[1], Some((0, 8)), "{mode:?}: g0 span");
-        assert_eq!(caps[1].spans()[0], Some((8, 8)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[1], Some((0, 8)), "{mode:?}: g0 span");
+        assert_eq!(caps.get(1).unwrap().spans()[0], Some((8, 8)), "{mode:?}");
     }
 }
 
 #[test]
 fn lookahead_group_participates_rule6a_zero_width() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?:c*|.?.?(?P<g0>(?=.)))[^b].+",
@@ -9151,18 +10464,32 @@ fn lookahead_group_participates_rule6a_zero_width() {
         )
         .unwrap();
         let caps = re.captures_all(b":.-bb:a---ba").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 12)), "{mode:?}");
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 12)), "{mode:?}");
         // `c*` and `.?.?` + zero-width g0 reach the same total. g0 can participate, so it
         // does.
-        assert_eq!(caps[0].spans()[1], Some((2, 2)), "{mode:?}: g0 must participate (rule 6a)");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((2, 2)),
+            "{mode:?}: g0 must participate (rule 6a)"
+        );
     }
 }
 
 #[test]
-fn optional_capture_in_alternation_reports_zero_width() {
+fn optional_capture_in_union_reports_zero_width() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"c{1}b{0,2}(?:(?:(?P<g0>[a]+)?|(?P<g1>[-]{0}[^b]{0,2}).{1,1}a)|b{2,5}c)[^-b]*",
@@ -9170,20 +10497,34 @@ fn optional_capture_in_alternation_reports_zero_width() {
         )
         .unwrap();
         let caps = re.captures_all(b"bca..aab").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((1, 7)), "{mode:?}");
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((1, 7)), "{mode:?}");
         // g0's arm (`[a]+`) and g1's arm (`[-]{0}[^b]{0,2}` + `.{1,1}a`) reach the same
         // total via different decompositions. `|` is union, both participate. glibc
         // reports one and flips with arm order.
-        assert_eq!(caps[0].spans()[1], Some((2, 3)), "{mode:?}: g0 participates - its branch matches");
-        assert_eq!(caps[0].spans()[2], Some((2, 4)), "{mode:?}: g1 span");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((2, 3)),
+            "{mode:?}: g0 participates - its branch matches"
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[2], Some((2, 4)), "{mode:?}: g1 span");
     }
 }
 
 #[test]
-fn optional_capture_in_alternation_reports_longer_span() {
+fn optional_capture_in_union_reports_longer_span() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?P<g0>(?:-?|(?:[^-]{0,1}.+.+|b{2,3}.{2,2}[^a]{0,3})*){2,2}[a]*):*.+-+",
@@ -9191,18 +10532,32 @@ fn optional_capture_in_alternation_reports_longer_span() {
         )
         .unwrap();
         let caps = re.captures_all(b":babbb-::bccc").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 7)), "{mode:?}");
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 7)), "{mode:?}");
         // g0 can reach (0,0) or (0,5) with the same total. g0 is leftmost so rule 6(b)
         // gives (0,5).
-        assert_eq!(caps[0].spans()[1], Some((0, 5)), "{mode:?}: g0 maximized per rule 6(b)");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((0, 5)),
+            "{mode:?}: g0 maximized per rule 6(b)"
+        );
     }
 }
 
 #[test]
 fn lookahead_group_declines_when_arm_is_not_actually_tied() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"a{2,2}.+(?:(?:.{2}|(?:.+[.b]{1,4}[^.c]*|a{0,1}-*.)*)|(?P<g0>(?=:{0}(?:-*[^b]?|[^.]*.?a{0}))).?[^a]+){1}",
@@ -9210,21 +10565,35 @@ fn lookahead_group_declines_when_arm_is_not_actually_tied() {
         )
         .unwrap();
         let caps = re.captures_all(b".abbbaaab.b:").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((5, 12)), "{mode:?}");
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((5, 12)), "{mode:?}");
         // the arms are not tied: arm 1 is nullable and lets the leading `.+` reach (7,12),
         // g0's arm needs it to stop at 11. rule 6(b) maximizes `.+` and g0 is out. rule
         // 6(a) only breaks ties within a fixed decomposition. glibc agrees
         // order-invariantly: `(.+)(y*|()z)` and `(.+)(()z|y*)` on "xz" both leave the
         // group out, while `(.+)(x?)` on "ab" reports g2=(2,2). see scripts/posix_oracle.c.
-        assert_eq!(caps[0].spans()[1], None, "{mode:?}: `.+` is maximized first (rule 6b)");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            None,
+            "{mode:?}: `.+` is maximized first (rule 6b)"
+        );
     }
 }
 
 #[test]
 fn lookahead_group_participates_others_decline_when_unreachable() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"^(?:(?P<g0>(?!a+\.{1,3}))-?|(?:[^c:]*(?P<g1>(?=a?))|(?P<g2>(?=b{3}:?))))b+",
@@ -9232,21 +10601,35 @@ fn lookahead_group_participates_others_decline_when_unreachable() {
         )
         .unwrap();
         let caps = re.captures_all(b"bb:bab--:ab:a").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 2)), "{mode:?}");
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 2)), "{mode:?}");
         // g0's arm (`(?!a+\.{1,3})-?`) and g1's arm (`[^c:]*(?=a?)`) both reach the same
         // match, so both participate. g2's arm (`(?=b{3}:?)`) cannot match here and stays
         // None.
-        assert_eq!(caps[0].spans()[1], Some((0, 0)), "{mode:?}: g0 participates - its branch matches");
-        assert_eq!(caps[0].spans()[2], Some((1, 1)), "{mode:?}: g1 span");
-        assert_eq!(caps[0].spans()[3], None, "{mode:?}: g2 correctly declines");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((0, 0)),
+            "{mode:?}: g0 participates - its branch matches"
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[2], Some((1, 1)), "{mode:?}: g1 span");
+        assert_eq!(caps.get(0).unwrap().spans()[3], None, "{mode:?}: g2 correctly declines");
     }
 }
 
 #[test]
 fn lookahead_group_reports_zero_width() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"-?(?:.?b*|[a:]{2,5}.{1,2}.*)?(?P<g0>(?!b+)).+",
@@ -9254,20 +10637,32 @@ fn lookahead_group_reports_zero_width() {
         )
         .unwrap();
         let caps = re.captures_all(b"::b.:".as_slice()).unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 5)), "{mode:?}");
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 5)), "{mode:?}");
         // the leading optional group can stop at 1 or 4, both satisfy g0's `(?!b+)`. it is
         // leftmost so rule 6(b) maximizes it, putting g0 at (4,4). order-invariant.
-        assert_eq!(caps[0].spans()[1], Some((4, 4)), "{mode:?}: g0 maximized per rule 6(b)");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((4, 4)),
+            "{mode:?}: g0 maximized per rule 6(b)"
+        );
     }
 }
 
-
-
 #[test]
-fn optional_capture_in_complex_alternation_reports_span() {
+fn optional_capture_in_complex_union_reports_span() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"b*a?[ca]{1,1}[^b]+[^b]+(?P<g2>(?:(?:.+c[b]|.*-{0,2}){3}|:*(?P<g0>.)?.{0,1}).+(?P<g1>(?=[b]*)))",
@@ -9275,18 +10670,32 @@ fn optional_capture_in_complex_alternation_reports_span() {
         )
         .unwrap();
         let caps = re.captures_all(b"aa-a-bcb").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 8)), "{mode:?}");
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 8)), "{mode:?}");
         // inside g2 both arms reach (5,7): arm 1 via `.*-{0,2}`, arm 2 via `:*`="" g0="b"
         // `.{0,1}`="c". same decomposition, so g0 participates.
-        assert_eq!(caps[0].name("g0").map(|m| (m.start, m.end)), Some((5, 6)), "{mode:?}: tied arms, g0 participates (rule 6b)");
+        assert_eq!(
+            caps.get(0).unwrap().name("g0").map(|m| (m.start, m.end)),
+            Some((5, 6)),
+            "{mode:?}: tied arms, g0 participates (rule 6b)"
+        );
     }
 }
 
 #[test]
 fn bounded_repeat_capture_reports_span() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"[^a]+.*(?P<g2>(?P<g1>(?:[-]+|.*){1,1}(?P<g0>.{0,0})[^c]{2,5})?)",
@@ -9294,20 +10703,34 @@ fn bounded_repeat_capture_reports_span() {
         )
         .unwrap();
         let caps = re.captures_all(b":baa").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 4)), "{mode:?}");
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 4)), "{mode:?}");
         // g0 is None because g1 declines: `[^c]{2,5}` needs at least 2 bytes,
         // and after `[^a]+`=(0,2) and `.*`=(2,4) are maximized there are none
         // left, so g2 takes the null match (4,4) and nothing inside it
         // participates.
-        assert_eq!(caps[0].name("g0").map(|m| (m.start, m.end)), None, "{mode:?}: g1 declines, so g0 cannot participate");
+        assert_eq!(
+            caps.get(0).unwrap().name("g0").map(|m| (m.start, m.end)),
+            None,
+            "{mode:?}: g1 declines, so g0 cannot participate"
+        );
     }
 }
 
 #[test]
 fn optional_capture_at_end_of_string_reports_span() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"$(?:$|(?P<g0>(?!-{1})))?",
@@ -9315,18 +10738,32 @@ fn optional_capture_at_end_of_string_reports_span() {
         )
         .unwrap();
         let caps = re.captures_all(b"-.cba:b..").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((9, 9)), "{mode:?}");
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((9, 9)), "{mode:?}");
         // at EOF `(?!-{1})` holds, so both arms are zero-width at 9 and g0 participates.
         // glibc flips: `$($|())?` gives None, `$(()|$)?` gives (9,9).
-        assert_eq!(caps[0].spans()[1], Some((9, 9)), "{mode:?}: tied arms, g0 participates (rule 6b)");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((9, 9)),
+            "{mode:?}: tied arms, g0 participates (rule 6b)"
+        );
     }
 }
 
 #[test]
-fn optional_capture_in_alternation_reports_span() {
+fn optional_capture_in_union_reports_span() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?:.{2,2}|.(?P<g0>.?[^a])?)[^.]{1,4}",
@@ -9334,21 +10771,35 @@ fn optional_capture_in_alternation_reports_span() {
         )
         .unwrap();
         let caps = re.captures_all(b":-b:ac.ca-bca").unwrap();
-        assert_eq!(caps.len(), 2, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            2,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // First match
-        assert_eq!(caps[0].spans()[0], Some((0, 6)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 6)), "{mode:?}");
         // the leading union is the leftmost element; arm 1
         // `.{2,2}` reaches 2 but arm 2 `.(?P<g0>.?[^a])?` reaches 3 ("-b"), and
         // `[^.]{1,4}` still covers (3,6). Rule 6(a) maximizes the element, so
         // the longer arm wins and g0=(1,3).
-        assert_eq!(caps[0].spans()[1], Some((1, 3)), "{mode:?}: leftmost element is maximized (rule 6a)");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((1, 3)),
+            "{mode:?}: leftmost element is maximized (rule 6a)"
+        );
     }
 }
 
 #[test]
 fn lookahead_capture_correct_in_complex_pattern() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?::+|.?b{0})+(?P<g0>(?=[^a]?))",
@@ -9360,18 +10811,32 @@ fn lookahead_capture_correct_in_complex_pattern() {
         // empty match at len is engine-wide find semantics, not a capture bug:
         // `find_all` reports the same [(0,7), (7,7)], and the `a*` on "aa"
         // control gives [(0,2), (2,2)] exactly as rust-regex does.
-        assert_eq!(caps.len(), 2, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 7)), "{mode:?}");
+        assert_eq!(
+            caps.len(),
+            2,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 7)), "{mode:?}");
         // g0's lookahead `(?=[^a]?)` is nullable, so it holds wherever the
         // maximized leading `+` stops, which is 7.
-        assert_eq!(caps[0].spans()[1], Some((7, 7)), "{mode:?}: leftmost element is maximized (rule 6a)");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((7, 7)),
+            "{mode:?}: leftmost element is maximized (rule 6a)"
+        );
     }
 }
 
 #[test]
 fn lookahead_capture_in_complex_nested_pattern_reports_span() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?:\\.{2,2}c{2}|.+(?:.+(?P<g0>.{1,2})?(?P<g1>b?)|(?:c.*:*|.*.{0}))c+)?.{0,3}[^ba]{1}[^:a]*(?P<g2>(?!a{3}[a]{2}))",
@@ -9379,16 +10844,26 @@ fn lookahead_capture_in_complex_nested_pattern_reports_span() {
         )
         .unwrap();
         let caps = re.captures_all(b":cabcbbcb--b:").unwrap();
-        assert_eq!(caps.len(), 2, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 12)), "{mode:?}");
-        assert_eq!(caps[0].spans()[1], None, "{mode:?}: g1 span");
+        assert_eq!(
+            caps.len(),
+            2,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 12)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[1], None, "{mode:?}: g1 span");
     }
 }
 
 #[test]
 fn bounded_repeat_capture_maximizes_leftmost_element_g4() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?::*(?P<g2>(?P<g0>a{0}.?)\\z(?P<g1>:?.*))|(?:(?:[ab]?[^aa]{0,1}|:.?)*(?P<g3>[^-].*)|(?P<g4>.{0}b{1})))?-*",
@@ -9396,18 +10871,28 @@ fn bounded_repeat_capture_maximizes_leftmost_element_g4() {
         )
         .unwrap();
         let caps = re.captures_all(b"bbb..baa-").unwrap();
-        assert_eq!(caps.len(), 2, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            2,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // First match
-        assert_eq!(caps[0].spans()[0], Some((0, 9)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 9)), "{mode:?}");
         // g4 should be (7,9) not (1,9)
-        assert_eq!(caps[0].spans()[4], Some((7, 9)), "{mode:?}: g4 span");
+        assert_eq!(caps.get(0).unwrap().spans()[4], Some((7, 9)), "{mode:?}: g4 span");
     }
 }
 
 #[test]
 fn optional_capture_with_complex_body_reports_span() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"[^c]?(?:(?:(?:[c]{0}.{2}|.{2}.){2,3}(?P<g0>.{3})|\\.)(?P<g1>.?[bb]{2,4})?(?P<g3>(?P<g2>.{2,4}))?|[b]){1}",
@@ -9415,21 +10900,35 @@ fn optional_capture_with_complex_body_reports_span() {
         )
         .unwrap();
         let caps = re.captures_all(b".ab:ccb:cab:.").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // First match
-        assert_eq!(caps[0].spans()[0], Some((0, 13)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 13)), "{mode:?}");
         // `[^c]?` is the leftmost element and takes (0,1),
         // then `(?:...){2,3}` maximizes to (1,10) and g0=`.{3}`=(10,13), which
         // leaves nothing for g1 (needs >=2) or g3. g1=(7,10) requires `[^c]?`
         // to decline, which rule 6(a) forbids.
-        assert_eq!(caps[0].name("g1").map(|m| (m.start, m.end)), None, "{mode:?}: leftmost element is maximized (rule 6a)");
+        assert_eq!(
+            caps.get(0).unwrap().name("g1").map(|m| (m.start, m.end)),
+            None,
+            "{mode:?}: leftmost element is maximized (rule 6a)"
+        );
     }
 }
 
 #[test]
 fn bounded_repeat_capture_maximizes_leftmost_element_g0() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?P<g1>b?(?P<g0>(?:[^b]?|[^.:]*.?)?)a{1,3}).{2,4}",
@@ -9437,21 +10936,35 @@ fn bounded_repeat_capture_maximizes_leftmost_element_g0() {
         )
         .unwrap();
         let caps = re.captures_all(b"aba:a").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // First match
-        assert_eq!(caps[0].spans()[0], Some((0, 5)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 5)), "{mode:?}");
         // g1 is the leftmost element and maximizes to
         // (0,3), which forces `a{1,3}`="a"=(2,3) and hence g0=(0,2) (matched by
         // `[^.:]*.?`). The old (0,0) belongs to the strictly shorter g1=(0,1)
         // parse that rule 6(a) rejects.
-        assert_eq!(caps[0].name("g0").map(|m| (m.start, m.end)), Some((0, 2)), "{mode:?}: leftmost element is maximized (rule 6a)");
+        assert_eq!(
+            caps.get(0).unwrap().name("g0").map(|m| (m.start, m.end)),
+            Some((0, 2)),
+            "{mode:?}: leftmost element is maximized (rule 6a)"
+        );
     }
 }
 
 #[test]
-fn bounded_repeat_capture_correct_in_complex_alternation() {
+fn bounded_repeat_capture_correct_in_complex_union() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?:a{2}[-]*|(?:(?:[^b]{2,4}|.{3})(?:[bb]{2,5}.:|b)|[^.-]+c?c{2,2}){1,3}[a]*(?P<g0>.{1,4})?)?[^a]+",
@@ -9459,14 +10972,23 @@ fn bounded_repeat_capture_correct_in_complex_alternation() {
         )
         .unwrap();
         let caps = re.captures_all(b".-bb:.ac.").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // First match
-        assert_eq!(caps[0].spans()[0], Some((0, 9)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 9)), "{mode:?}");
         // the leading big optional is the leftmost element
         // and can reach (0,8) via `.{3}`=".-b" then `b`=(3,4) then `[a]*`=""
         // then g0=`.{1,4}`=(4,8), leaving `[^a]+`=(8,9). Rule 6(a) maximizes it,
         // so g0=(4,8); (3,7) is the strictly shorter E1=(0,7) parse.
-        assert_eq!(caps[0].spans()[1], Some((4, 8)), "{mode:?}: leftmost element is maximized (rule 6a)");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((4, 8)),
+            "{mode:?}: leftmost element is maximized (rule 6a)"
+        );
     }
 }
 
@@ -9495,7 +11017,12 @@ fn bounded_repeat_capture_correct_in_complex_alternation() {
 #[test]
 fn is_correct_where_supported_and_its_minimal_family_works_in_every_mode() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let p = r".+(?P<g2>(?P<g1>(?P<g0>(?![^a])).{1}(?:.*|.{3}.{0,0}){1,1})?)";
     let mut accepted = 0;
     for mode in modes {
@@ -9553,17 +11080,31 @@ fn is_correct_where_supported_and_its_minimal_family_works_in_every_mode() {
         }
     }
     for mode in modes {
-        let re = Regex::with_options(r"(?P<g1>(?!a))?", RegexOptions::default().unicode(mode)).unwrap();
-        let spans: Vec<(usize, usize)> =
-            re.find_all(b"ab").unwrap().iter().map(|m| (m.start, m.end)).collect();
-        assert_eq!(spans, vec![(0, 0), (1, 1), (2, 2)], "{mode:?}: zero-width pattern matched a byte");
+        let re =
+            Regex::with_options(r"(?P<g1>(?!a))?", RegexOptions::default().unicode(mode)).unwrap();
+        let spans: Vec<(usize, usize)> = re
+            .find_all(b"ab")
+            .unwrap()
+            .iter()
+            .map(|m| (m.start, m.end))
+            .collect();
+        assert_eq!(
+            spans,
+            vec![(0, 0), (1, 1), (2, 2)],
+            "{mode:?}: zero-width pattern matched a byte"
+        );
     }
 }
 
 #[test]
 fn optional_lookahead_capture_not_zero_width_when_declining() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"[^a]+(?P<g1>(?:(?P<g0>(?=.?))[^c]+(?:.+[c:]?|:.[::]+)?|(?:.{3}[ca]?.|[:c]{3})*))",
@@ -9571,18 +11112,32 @@ fn optional_lookahead_capture_not_zero_width_when_declining() {
         )
         .unwrap();
         let caps = re.captures_all(b"acc.").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // First match
-        assert_eq!(caps[0].spans()[0], Some((1, 4)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((1, 4)), "{mode:?}");
         // g0 should be None not (3,3)
-        assert_eq!(caps[0].name("g0").map(|m| (m.start, m.end)), None, "{mode:?}: g0 span");
+        assert_eq!(
+            caps.get(0).unwrap().name("g0").map(|m| (m.start, m.end)),
+            None,
+            "{mode:?}: g0 span"
+        );
     }
 }
 
 #[test]
 fn lookahead_capture_ties_and_maximizes_leftmost_element() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?:c*|(?:\\z(?:[.]{1}|.{2,4})?(?::+b*.{0,1}|\\.+)|[^-]?(?:b{0,0}.+|.?){2})?)?(?P<g0>(?=[^.]{2,3}))[^b:]+b{0}",
@@ -9590,21 +11145,35 @@ fn lookahead_capture_ties_and_maximizes_leftmost_element() {
         )
         .unwrap();
         let caps = re.captures_all(b"aa:.b.").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // First match
-        assert_eq!(caps[0].spans()[0], Some((0, 2)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 2)), "{mode:?}");
         // the leading optional can reach (0,1) via
         // `[^-]?`="a", and g0's lookahead `(?=[^.]{2,3})` holds at 1 ("a:") but
         // NOT at 2 (":."), so (0,1) is the longest completable leftmost element.
         // Rule 6(a) takes it; (0,0) is the strictly shorter parse.
-        assert_eq!(caps[0].spans()[1], Some((1, 1)), "{mode:?}: leftmost element is maximized (rule 6a)");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((1, 1)),
+            "{mode:?}: leftmost element is maximized (rule 6a)"
+        );
     }
 }
 
 #[test]
-fn nested_alternation_lookahead_capture_g4_declines() {
+fn nested_union_lookahead_capture_g4_declines() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"a{0,1}.+.+(?:(?P<g0>-{0,2}.(?:c{0}|:?.+[^cb]?)+)(?:\\.?[^
@@ -9613,19 +11182,29 @@ fn nested_alternation_lookahead_capture_g4_declines() {
         )
         .unwrap();
         let caps = re.captures_all(b"bbaa:a").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // First match
-        assert_eq!(caps[0].spans()[0], Some((0, 6)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 6)), "{mode:?}");
         // g4 can only participate by shortening the leading mandatory
         // atoms below their maximized extent; rule 6a forbids that.
-        assert_eq!(caps[0].spans()[4], None, "{mode:?}: g4 declines");
+        assert_eq!(caps.get(0).unwrap().spans()[4], None, "{mode:?}: g4 declines");
     }
 }
 
 #[test]
 fn negative_lookahead_capture_ties_zero_width_and_participates() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r".{0}.?(?:a*a?|(?P<g1>(?P<g0>(?![^b]+.{0,2}))))",
@@ -9633,19 +11212,33 @@ fn negative_lookahead_capture_ties_zero_width_and_participates() {
         )
         .unwrap();
         let caps = re.captures_all(b"ba::bbb:").unwrap();
-        assert_eq!(caps.len(), 8, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            8,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // Check match at (3,4)
-        assert_eq!(caps[2].spans()[0], Some((3, 4)), "{mode:?}");
+        assert_eq!(caps.get(2).unwrap().spans()[0], Some((3, 4)), "{mode:?}");
         // `.?`=":"=(3,4), the trailing union is empty at 4. `[^b]+` cannot match at 4, so
         // `(?![^b]+.{0,2})` holds and the g1 arm is zero-width. tied, g1 participates.
-        assert_eq!(caps[2].spans()[1], Some((4, 4)), "{mode:?}: tied arms, g1 participates (rule 6b)");
+        assert_eq!(
+            caps.get(2).unwrap().spans()[1],
+            Some((4, 4)),
+            "{mode:?}: tied arms, g1 participates (rule 6b)"
+        );
     }
 }
 
 #[test]
-fn optional_capture_correct_in_complex_alternation() {
+fn optional_capture_correct_in_complex_union() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?:(?P<g1>(?:[^a-]?[^--]?|.*a+)(?P<g0>[^-a]*.{1,3})?[^.]*)|.*.*(?:a?b+(?P<g2>(?=[^b]?))|(?P<g3>a?)(?:[^.c]*|c{2,2}.+a){1}a?)){1}b{0,3}",
@@ -9655,18 +11248,28 @@ fn optional_capture_correct_in_complex_alternation() {
         let caps = re.captures_all(b"a..-").unwrap();
         // nullable pattern, trailing empty match
         // at len, same as `find_all` and as rust-regex on `a*`/"aa".
-        assert_eq!(caps.len(), 2, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            2,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // First match
-        assert_eq!(caps[0].spans()[0], Some((0, 4)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 4)), "{mode:?}");
         // g1 should be (0,4) not None
-        assert_eq!(caps[0].spans()[1], Some((0, 4)), "{mode:?}: g1 span");
+        assert_eq!(caps.get(0).unwrap().spans()[1], Some((0, 4)), "{mode:?}: g1 span");
     }
 }
 
 #[test]
 fn lookahead_capture_ties_with_trailing_class_rule6b() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"[^b]+(?:.?|(?:(?P<g0>(?=.?.+))|(?:[.a]?-{2,4}|:{0,1})?(?P<g1>(?=b.*)))a*)a?[^b.]{2,4}",
@@ -9674,22 +11277,40 @@ fn lookahead_capture_ties_with_trailing_class_rule6b() {
         )
         .unwrap();
         let caps = re.captures_all(b"bababbb.:-").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // First match
-        assert_eq!(caps[0].spans()[0], Some((7, 10)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((7, 10)), "{mode:?}");
         // `[^b]+` maximizes to (7,8) since `[^b.]{2,4}` needs ":-"=(8,10), so the middle
         // union is empty at 8. `.?`="" and the g0 arm (`(?=.?.+)` holds) are both
         // zero-width there. tied, g0 participates.
-        assert_eq!(caps[0].spans()[1], Some((8, 8)), "{mode:?}: tied arms, g0 participates (rule 6b)");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((8, 8)),
+            "{mode:?}: tied arms, g0 participates (rule 6b)"
+        );
         // g1 stays None: its lookahead `(?=b.*)` fails at 8 (input[8] is ':').
-        assert_eq!(caps[0].spans()[2], None, "{mode:?}: g1's lookahead fails at 8");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[2],
+            None,
+            "{mode:?}: g1's lookahead fails at 8"
+        );
     }
 }
 
 #[test]
-fn bounded_repeat_capture_after_star_of_alternation() {
+fn bounded_repeat_capture_after_star_of_union() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"b*(?:.?|a+[^ba]+)*(?P<g0>[^.a]+.{3})",
@@ -9697,18 +11318,28 @@ fn bounded_repeat_capture_after_star_of_alternation() {
         )
         .unwrap();
         let caps = re.captures_all(b":ab:-abcbba").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // First match
-        assert_eq!(caps[0].spans()[0], Some((0, 11)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 11)), "{mode:?}");
         // g0 should be (7,11) not (6,11)
-        assert_eq!(caps[0].spans()[1], Some((7, 11)), "{mode:?}: g0 span");
+        assert_eq!(caps.get(0).unwrap().spans()[1], Some((7, 11)), "{mode:?}: g0 span");
     }
 }
 
 #[test]
 fn lookahead_capture_arm_maximized_over_optional_sibling() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"a+(?P<g0>(?=c{0}))(?:a?|(?P<g2>:?(?P<g1>[^bb].{2,5}))?){1}.+.{0,2}",
@@ -9716,21 +11347,35 @@ fn lookahead_capture_arm_maximized_over_optional_sibling() {
         )
         .unwrap();
         let caps = re.captures_all(b"a:aa-cc").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // First match
-        assert_eq!(caps[0].spans()[0], Some((0, 7)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 7)), "{mode:?}");
         // after `a+`=(0,1) and g0=(1,1), the `{1}` union is
         // the next element and is maximized: arm 1 `a?` is empty at 1 (input[1]
         // is ':'), while the g2 arm reaches (1,6) via `:?`=":", `[^bb]`="a",
         // `.{2,5}`="a-c", leaving `.+`=(6,7). Rule 6(a) takes the longer arm.
-        assert_eq!(caps[0].spans()[2], Some((1, 6)), "{mode:?}: leftmost element is maximized (rule 6a)");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[2],
+            Some((1, 6)),
+            "{mode:?}: leftmost element is maximized (rule 6a)"
+        );
     }
 }
 
 #[test]
 fn optional_capture_cannot_start_before_mandatory_prefix() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r".+(?P<g2>(?P<g1>(?:[^-]+|[^aa]{0}.?)+(?P<g0>[^..]{1,3}.?).?)?a{0,3}.{0,1}).+",
@@ -9738,21 +11383,35 @@ fn optional_capture_cannot_start_before_mandatory_prefix() {
         )
         .unwrap();
         let caps = re.captures_all(b"ac.:bb:c:b").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // First match
-        assert_eq!(caps[0].spans()[0], Some((0, 10)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 10)), "{mode:?}");
         // g1 is
         // preceded by `.+`, which must consume at least one byte, so g1 cannot
         // start at 0. `.+` maximizes to (0,9), g2 is nullable so it takes
         // (9,9), the trailing `.+` takes (9,10), and g1 declines.
-        assert_eq!(caps[0].name("g1").map(|m| (m.start, m.end)), None, "{mode:?}: leftmost element is maximized (rule 6a)");
+        assert_eq!(
+            caps.get(0).unwrap().name("g1").map(|m| (m.start, m.end)),
+            None,
+            "{mode:?}: leftmost element is maximized (rule 6a)"
+        );
     }
 }
 
 #[test]
 fn bounded_repeat_capture_second_match_after_optional_star() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"[^b]+(?:[^b]?|[b]{0})+(?P<g0>a?)",
@@ -9760,18 +11419,28 @@ fn bounded_repeat_capture_second_match_after_optional_star() {
         )
         .unwrap();
         let caps = re.captures_all(b"aa:.c.a.b:.ab").unwrap();
-        assert_eq!(caps.len(), 2, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            2,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // Second match
-        assert_eq!(caps[1].spans()[0], Some((9, 12)), "{mode:?}");
+        assert_eq!(caps.get(1).unwrap().spans()[0], Some((9, 12)), "{mode:?}");
         // g0 should be (12,12) not (11,12)
-        assert_eq!(caps[1].spans()[1], Some((12, 12)), "{mode:?}: g0 span");
+        assert_eq!(caps.get(1).unwrap().spans()[1], Some((12, 12)), "{mode:?}: g0 span");
     }
 }
 
 #[test]
 fn optional_capture_leftmost_repeat_body_maximized() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?!a+)(?P<g0>(?:b?|:*(?:a+[a]?-?|[^.b]?.?[^bb]+){1})+).+.$",
@@ -9779,14 +11448,23 @@ fn optional_capture_leftmost_repeat_body_maximized() {
         )
         .unwrap();
         let caps = re.captures_all(b":a.:a").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // First match
-        assert_eq!(caps[0].spans()[0], Some((0, 5)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 5)), "{mode:?}");
         // g0 is leftmost and reaches (0,3) via `:*`=":", `[^.b]?`="a", `.?`="",
         // `[^bb]+`=".", leaving `.+`=(3,4) and `.`=(4,5). glibc's (0,0) is
         // structure-dependent: `((b?|a)+)(.+)$` on "aab" gives g1=(0,0), `((a|b?)+)(.+)$`
         // gives (0,2).
-        assert_eq!(caps[0].spans()[1], Some((0, 3)), "{mode:?}: leftmost element is maximized (rule 6a)");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((0, 3)),
+            "{mode:?}: leftmost element is maximized (rule 6a)"
+        );
     }
 }
 
@@ -9796,7 +11474,12 @@ fn optional_capture_declines_when_leading_repeat_can_reach_further() {
     // just one iteration's span; it reaches 10, leaving g0 unset. V8/glibc
     // resolve `+` by per-iteration greed instead, so they disagree here.
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?:.a|a?.{2})+(?P<g0>[^b])?(?P<g1>(?=c*)).+",
@@ -9804,17 +11487,31 @@ fn optional_capture_declines_when_leading_repeat_can_reach_further() {
         )
         .unwrap();
         let caps = re.captures_all(b"ca:c.aaba:a").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // First match
-        assert_eq!(caps[0].spans()[0], Some((0, 11)), "{mode:?}");
-        assert_eq!(caps[0].name("g0").map(|m| (m.start, m.end)), None, "{mode:?}: g0 declines, leading repeat maximizes to reach 10");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 11)), "{mode:?}");
+        assert_eq!(
+            caps.get(0).unwrap().name("g0").map(|m| (m.start, m.end)),
+            None,
+            "{mode:?}: g0 declines, leading repeat maximizes to reach 10"
+        );
     }
 }
 
 #[test]
 fn tied_zero_width_union_arms_all_participate() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?P<g0>(?=b?))(?:c*c*(?:[-]*(?P<g1>(?![:a]{2}))|a{1,4})|(?P<g3>(?P<g2>(?<=[..]?.{0,0})))){1}.+",
@@ -9822,10 +11519,15 @@ fn tied_zero_width_union_arms_all_participate() {
         )
         .unwrap();
         let caps = re.captures_all(b"ac").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
-        assert_eq!(caps[0].spans()[0], Some((0, 2)), "{mode:?}");
         assert_eq!(
-            (caps[0].spans()[2], caps[0].spans()[3], caps[0].spans()[4]),
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 2)), "{mode:?}");
+        assert_eq!(
+            (caps.get(0).unwrap().spans()[2], caps.get(0).unwrap().spans()[3], caps.get(0).unwrap().spans()[4]),
             (Some((0, 0)), Some((0, 0)), Some((0, 0))),
             "{mode:?}: the two outer arms tie zero-width at 0, and `|` is UNION, so every group that \
              can participate does - g1, g3 and g2 all report (0,0). Verified invariant by writing \
@@ -9837,7 +11539,12 @@ fn tied_zero_width_union_arms_all_participate() {
 #[test]
 fn bounded_repeat_capture_forbids_donating_to_trailing_star() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r"(?P<g0>(?:b{0}(?:b{2,4}[aa]{2,4}|[a]{2,3})*|b?)*c{0})(?:(?P<g1>(?=a{2,4}\\B))|(?!:{1,3})b*)?c(?P<g2>(?=b{0}))",
@@ -9845,21 +11552,35 @@ fn bounded_repeat_capture_forbids_donating_to_trailing_star() {
         )
         .unwrap();
         let caps = re.captures_all(b"bbb:.abbc:").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // First match
-        assert_eq!(caps[0].spans()[0], Some((6, 9)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((6, 9)), "{mode:?}");
         // g0 is the leftmost element and reaches (6,8)
         // ("bb" via `b?` twice), after which `(?!:{1,3})b*` matches empty at 8,
         // `c`=(8,9) and g2 is nullable. (6,6) only arises from donating the
         // "bb" to the later `b*`, which rule 6(a) forbids.
-        assert_eq!(caps[0].spans()[1], Some((6, 8)), "{mode:?}: leftmost element is maximized (rule 6a)");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((6, 8)),
+            "{mode:?}: leftmost element is maximized (rule 6a)"
+        );
     }
 }
 
 #[test]
 fn lookahead_capture_correct_span_after_greedy_prefix() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r".?(?:a{1,2}c?|[^b]+)(?P<g0>(?=(?:(?:-{2}.+.{2,5}|[-]+){3}(?:[-a]+[b]?|b{0,1})?b*|a*\\A\\.{3})*))b{0,2}.{0,1}$",
@@ -9867,26 +11588,43 @@ fn lookahead_capture_correct_span_after_greedy_prefix() {
         )
         .unwrap();
         let caps = re.captures_all(b"-a-").unwrap();
-        assert_eq!(caps.len(), 1, "{mode:?}: {:?}", caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>());
+        assert_eq!(
+            caps.len(),
+            1,
+            "{mode:?}: {:?}",
+            caps.iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        );
         // First match
-        assert_eq!(caps[0].spans()[0], Some((0, 3)), "{mode:?}");
+        assert_eq!(caps.get(0).unwrap().spans()[0], Some((0, 3)), "{mode:?}");
         // `.?`=(0,1) then `[^b]+`="a-"=(1,3) is the leftmost-maximal parse. g0's lookahead
         // body is a star, so g0=(3,3). glibc flips with arm order:
         // `.?(a{1,2}c?|[^b]+)()b{0,2}.{0,1}$` on "-a-" gives (1,2)/(2,2), the swapped form
         // (1,3)/(3,3).
-        assert_eq!(caps[0].spans()[1], Some((3, 3)), "{mode:?}: leftmost element is maximized (rule 6a)");
+        assert_eq!(
+            caps.get(0).unwrap().spans()[1],
+            Some((3, 3)),
+            "{mode:?}: leftmost element is maximized (rule 6a)"
+        );
     }
 }
 
 #[test]
 fn union_arm_tie_lets_both_arms_contribute_and_ignores_arm_order() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let named = |pat: &str, hay: &[u8], mode: UnicodeMode, names: &[&str]| {
         let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(hay).unwrap();
         assert_eq!(caps.len(), 1, "{mode:?} {pat}");
-        names.iter().map(|n| caps[0].name(n).map(|m| (m.start, m.end))).collect::<Vec<_>>()
+        names
+            .iter()
+            .map(|n| caps.get(0).unwrap().name(n).map(|m| (m.start, m.end)))
+            .collect::<Vec<_>>()
     };
     let names = ["g0", "g1", "g2", "g3"];
     let want = [Some((2, 6)), Some((6, 6)), Some((1, 6)), Some((1, 6))];
@@ -9903,56 +11641,128 @@ fn union_arm_tie_lets_both_arms_contribute_and_ignores_arm_order() {
             mode,
             &names,
         );
-        assert_eq!(a, want.to_vec(), "{mode:?}: every arm that matches contributes its captures");
-        assert_eq!(a, b, "{mode:?}: captures must not depend on textual arm order");
+        assert_eq!(
+            a,
+            want.to_vec(),
+            "{mode:?}: every arm that matches contributes its captures"
+        );
+        assert_eq!(
+            a, b,
+            "{mode:?}: captures must not depend on textual arm order"
+        );
     }
 }
 
 #[test]
 fn union_arm_tiebreak_is_invariant_under_renesting_an_arm_prefix() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let named = |pat: &str, mode: UnicodeMode| {
         let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"abcd").unwrap();
         assert_eq!(caps.len(), 1, "{mode:?} {pat}");
-        ["g0", "g1"].iter().map(|n| caps[0].name(n).map(|m| (m.start, m.end))).collect::<Vec<_>>()
+        ["g0", "g1"]
+            .iter()
+            .map(|n| caps.get(0).unwrap().name(n).map(|m| (m.start, m.end)))
+            .collect::<Vec<_>>()
     };
     for mode in modes {
         let flat = named(r"(?:(?P<g0>a)(?:bc)(?:d)|(?:ab)(?P<g1>cd))", mode);
         let nested = named(r"(?:(?:(?P<g0>a)(?:bc))(?:d)|(?:ab)(?P<g1>cd))", mode);
         let swapped = named(r"(?:(?:ab)(?P<g1>cd)|(?P<g0>a)(?:bc)(?:d))", mode);
-        assert_eq!(flat, vec![Some((0, 1)), Some((2, 4))], "{mode:?}: both arms match \"abcd\", so both groups participate");
-        assert_eq!(flat, nested, "{mode:?}: a redundant group around an arm prefix must not change captures");
-        assert_eq!(flat, swapped, "{mode:?}: arm order must not change captures");
+        assert_eq!(
+            flat,
+            vec![Some((0, 1)), Some((2, 4))],
+            "{mode:?}: both arms match \"abcd\", so both groups participate"
+        );
+        assert_eq!(
+            flat, nested,
+            "{mode:?}: a redundant group around an arm prefix must not change captures"
+        );
+        assert_eq!(
+            flat, swapped,
+            "{mode:?}: arm order must not change captures"
+        );
     }
 }
 
 #[test]
 fn negative_lookahead_and_lookbehind_with_optional_boundary_before_begin_anchor() {
     let re = resharp::Regex::new(r"(?-m)(?!\z)(?<!$)\B?\A").unwrap();
-    assert_eq!(re.find_all(b"ab").unwrap(), vec![resharp::Match { start: 0, end: 0 }]);
+    assert_eq!(
+        re.find_all(b"ab").unwrap(),
+        vec![resharp::Match { start: 0, end: 0 }]
+    );
 }
 
 #[test]
 fn union_never_picks_an_arm_every_tied_arm_contributes_its_captures() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    for mode in [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript] {
+    for mode in [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ] {
         for (pat, input, want) in [
-            (r"(?<g1>a)|(?<g2>a)", &b"a"[..], [Some((0, 1)), Some((0, 1))]),
-            (r"(?<g2>a)|(?<g1>a)", &b"a"[..], [Some((0, 1)), Some((0, 1))]),
-            (r"(?<g1>[bc])|(?<g2>(?:c)+)", &b"c"[..], [Some((0, 1)), Some((0, 1))]),
-            (r"(?<g2>(?:c)+)|(?<g1>[bc])", &b"c"[..], [Some((0, 1)), Some((0, 1))]),
-            (r"(?<g1>(?=a))|(?<g2>(?=.))", &b"a"[..], [Some((0, 0)), Some((0, 0))]),
-            (r"(?<g2>(?=.))|(?<g1>(?=a))", &b"a"[..], [Some((0, 0)), Some((0, 0))]),
-            (r"(?<g1>a)|(?<g2>a)|(?<g1x>a)", &b"a"[..], [Some((0, 1)), Some((0, 1))]),
-            (r"(?<g1>x)|(?<g2>xy)", &b"xy"[..], [Some((0, 1)), Some((0, 2))]),
-            (r"(?<g2>xy)|(?<g1>x)", &b"xy"[..], [Some((0, 1)), Some((0, 2))]),
+            (
+                r"(?<g1>a)|(?<g2>a)",
+                &b"a"[..],
+                [Some((0, 1)), Some((0, 1))],
+            ),
+            (
+                r"(?<g2>a)|(?<g1>a)",
+                &b"a"[..],
+                [Some((0, 1)), Some((0, 1))],
+            ),
+            (
+                r"(?<g1>[bc])|(?<g2>(?:c)+)",
+                &b"c"[..],
+                [Some((0, 1)), Some((0, 1))],
+            ),
+            (
+                r"(?<g2>(?:c)+)|(?<g1>[bc])",
+                &b"c"[..],
+                [Some((0, 1)), Some((0, 1))],
+            ),
+            (
+                r"(?<g1>(?=a))|(?<g2>(?=.))",
+                &b"a"[..],
+                [Some((0, 0)), Some((0, 0))],
+            ),
+            (
+                r"(?<g2>(?=.))|(?<g1>(?=a))",
+                &b"a"[..],
+                [Some((0, 0)), Some((0, 0))],
+            ),
+            (
+                r"(?<g1>a)|(?<g2>a)|(?<g1x>a)",
+                &b"a"[..],
+                [Some((0, 1)), Some((0, 1))],
+            ),
+            (
+                r"(?<g1>x)|(?<g2>xy)",
+                &b"xy"[..],
+                [Some((0, 1)), Some((0, 2))],
+            ),
+            (
+                r"(?<g2>xy)|(?<g1>x)",
+                &b"xy"[..],
+                [Some((0, 1)), Some((0, 2))],
+            ),
         ] {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let caps = re.captures_all(input).unwrap();
             assert_eq!(
-                [caps[0].name("g1").map(|m| (m.start, m.end)), caps[0].name("g2").map(|m| (m.start, m.end))],
+                [
+                    caps.get(0).unwrap().name("g1").map(|m| (m.start, m.end)),
+                    caps.get(0).unwrap().name("g2").map(|m| (m.start, m.end))
+                ],
                 want,
                 "mode={mode:?} pattern={pat}: `|` is UNION, so there is no arm to pick. Every arm \
                  that ties contributes its captures and every group that can participate does. \
@@ -9962,36 +11772,62 @@ fn union_never_picks_an_arm_every_tied_arm_contributes_its_captures() {
                  (0,1). Any future 'winner' logic here is a bug."
             );
         }
-        let re = Regex::with_options(r"(?:(?<a>x)|(?<b>xy))z", RegexOptions::default().unicode(mode)).unwrap();
+        let re = Regex::with_options(
+            r"(?:(?<a>x)|(?<b>xy))z",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
         let caps = re.captures_all(b"xyz").unwrap();
         assert_eq!(
-            (caps[0].name("a").map(|m| (m.start, m.end)), caps[0].name("b").map(|m| (m.start, m.end))),
+            (caps.get(0).unwrap().name("a").map(|m| (m.start, m.end)), caps.get(0).unwrap().name("b").map(|m| (m.start, m.end))),
             (None, Some((0, 2))),
             "mode={mode:?}: participation still requires REALLY matching. Arm `a` ends at 1, after \
              which `z` cannot match \"yz\", so no accepting run of the whole pattern uses it and `a` \
              declines. Contrast the bare `(?<g1>x)|(?<g2>xy)` case above, where the short arm IS a \
              complete match and does participate."
         );
-        let re = Regex::with_options(r"(?<a>ab)c|abd", RegexOptions::default().unicode(mode)).unwrap();
+        let re =
+            Regex::with_options(r"(?<a>ab)c|abd", RegexOptions::default().unicode(mode)).unwrap();
         let caps = re.captures_all(b"abd").unwrap();
         assert_eq!(
-            caps[0].name("a").map(|m| (m.start, m.end)),
+            caps.get(0).unwrap().name("a").map(|m| (m.start, m.end)),
             None,
             "mode={mode:?}: an arm that never reaches an accepting state contributes nothing, even \
              though its prefix `ab` matched byte-for-byte. Dead-end parses are not runs."
         );
-        let order_a =
-            Regex::with_options(r"(?:..|(?<g0>(?!\A)))?", RegexOptions::default().unicode(mode)).unwrap();
-        let order_b =
-            Regex::with_options(r"(?:(?<g0>(?!\A))|..)?", RegexOptions::default().unicode(mode)).unwrap();
-        let want = [Some((0, 2)), None, Some((2, 4)), Some((2, 2)), Some((4, 4)), Some((4, 4))];
+        let order_a = Regex::with_options(
+            r"(?:..|(?<g0>(?!\A)))?",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
+        let order_b = Regex::with_options(
+            r"(?:(?<g0>(?!\A))|..)?",
+            RegexOptions::default().unicode(mode),
+        )
+        .unwrap();
+        let want = [
+            Some((0, 2)),
+            None,
+            Some((2, 4)),
+            Some((2, 2)),
+            Some((4, 4)),
+            Some((4, 4)),
+        ];
         for re in [&order_a, &order_b] {
             let caps = re.captures_all(b"aaaa").unwrap();
             let got: Vec<_> = caps
                 .iter()
-                .flat_map(|c| [c.get(0).map(|m| (m.start, m.end)), c.name("g0").map(|m| (m.start, m.end))])
+                .flat_map(|c| {
+                    [
+                        c.get(0).map(|m| (m.start, m.end)),
+                        c.name("g0").map(|m| (m.start, m.end)),
+                    ]
+                })
                 .collect();
-            assert_eq!(got, want, "mode={mode:?}: arm order must not change the losing arm's participation");
+            assert_eq!(
+                got, want,
+                "mode={mode:?}: arm order must not change the losing arm's participation"
+            );
         }
     }
 }
@@ -10023,8 +11859,15 @@ fn zero_width_assertion_in_nested_capture_agrees_with_its_tag_free_equivalent() 
         r"(?P<g1>(?<=a))",
         r"(?P<g2>(?P<g1>(?=a))?)$",
     ];
-    let inputs: [&[u8]; 12] = [b"", b"a", b"b", b"ab", b"ba", b"aab", b"xay", b"abab", b"xaby", b":", b"xb:", b"-b:"];
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let inputs: [&[u8]; 12] = [
+        b"", b"a", b"b", b"ab", b"ba", b"aab", b"xay", b"abab", b"xaby", b":", b"xb:", b"-b:",
+    ];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let mut checked = 0;
     for p in pats {
         let oracle = p.replace("(?P<g1>", "(?:").replace("(?P<g2>", "(?:");
@@ -10035,7 +11878,11 @@ fn zero_width_assertion_in_nested_capture_agrees_with_its_tag_free_equivalent() 
                 .unwrap_or_else(|e| panic!("{mode:?}: oracle {oracle} must compile: {e:?}"));
             for inp in inputs {
                 let spans = |r: &Regex| -> Vec<(usize, usize)> {
-                    r.find_all(inp).unwrap().iter().map(|m| (m.start, m.end)).collect()
+                    r.find_all(inp)
+                        .unwrap()
+                        .iter()
+                        .map(|m| (m.start, m.end))
+                        .collect()
                 };
                 assert_eq!(
                     spans(&re),
@@ -10060,13 +11907,24 @@ fn tail_distributes_into_a_lookahead_arm_at_any_union_depth() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
     let pairs = [
         (r"(?<g0>(?!a)|(?:..|b))", r"(?<g0>(?:..|b)|(?!a))"),
-        (r"(?<g0>(?:(?!a))+|(?:..|[a-z]))", r"(?<g0>(?:..|[a-z])|(?:(?!a))+)"),
-        (r"(?<g0>(?:(?!\-))+|(?:..|[a-z]))", r"(?<g0>(?:..|[a-z])|(?:(?!\-))+)"),
+        (
+            r"(?<g0>(?:(?!a))+|(?:..|[a-z]))",
+            r"(?<g0>(?:..|[a-z])|(?:(?!a))+)",
+        ),
+        (
+            r"(?<g0>(?:(?!\-))+|(?:..|[a-z]))",
+            r"(?<g0>(?:..|[a-z])|(?:(?!\-))+)",
+        ),
         (r"(?<g0>(?:(?!a))+|(?:xy|b))", r"(?<g0>(?:xy|b)|(?:(?!a))+)"),
         (r"x(?<g0>(?!a)|(?:..|b))y", r"x(?<g0>(?:..|b)|(?!a))y"),
     ];
     let inputs: [&[u8]; 7] = [b":", b"-b:", b"xb:", b"b:", b"ab", b"xy", b"xbyb"];
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for (a, b) in pairs {
         for mode in modes {
             let spans = |p: &str| -> Vec<Vec<(usize, usize)>> {
@@ -10074,10 +11932,20 @@ fn tail_distributes_into_a_lookahead_arm_at_any_union_depth() {
                     .unwrap_or_else(|e| panic!("{mode:?}: {p} must compile: {e:?}"));
                 inputs
                     .iter()
-                    .map(|i| re.find_all(i).unwrap().iter().map(|m| (m.start, m.end)).collect())
+                    .map(|i| {
+                        re.find_all(i)
+                            .unwrap()
+                            .iter()
+                            .map(|m| (m.start, m.end))
+                            .collect()
+                    })
                     .collect()
             };
-            assert_eq!(spans(a), spans(b), "{mode:?}: arm order changed the match set for {a} vs {b}");
+            assert_eq!(
+                spans(a),
+                spans(b),
+                "{mode:?}: arm order changed the match set for {a} vs {b}"
+            );
         }
     }
 
@@ -10086,7 +11954,12 @@ fn tail_distributes_into_a_lookahead_arm_at_any_union_depth() {
     // `(?:..|b)|(?!a)` over ":" is the zero-width lookahead arm.
     for p in [r"(?<g0>(?!a)|(?:..|b))", r"(?<g0>(?:..|b)|(?!a))"] {
         let re = Regex::new(p).unwrap();
-        let got: Vec<_> = re.find_all(b":").unwrap().iter().map(|m| (m.start, m.end)).collect();
+        let got: Vec<_> = re
+            .find_all(b":")
+            .unwrap()
+            .iter()
+            .map(|m| (m.start, m.end))
+            .collect();
         assert_eq!(got, vec![(0, 0), (1, 1)], "{p} must not consume ':'");
     }
 }
@@ -10097,10 +11970,12 @@ fn tail_distributes_into_a_lookahead_arm_at_any_union_depth() {
 // a fused lookbehind into both arms resolves each `prev` independently and makes it match.
 #[test]
 fn zero_width_left_factor_may_not_contain_a_lookaround() {
-    if let Ok(re) = Regex::new(r"(\b)(\B)") { assert!(
-        re.find_all(b"ab").unwrap().is_empty(),
-        "(\\b)(\\B) is a contradiction and must match nothing"
-    ) }
+    if let Ok(re) = Regex::new(r"(\b)(\B)") {
+        assert!(
+            re.find_all(b"ab").unwrap().is_empty(),
+            "(\\b)(\\B) is a contradiction and must match nothing"
+        )
+    }
 }
 
 // a capture whose body is a lookbehind used to be `UnsupportedPattern`. the cause was
@@ -10110,7 +11985,12 @@ fn zero_width_left_factor_may_not_contain_a_lookaround() {
 #[test]
 fn capture_group_around_a_lookbehind_body() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let caps = |p: &str| -> Vec<Vec<Option<(usize, usize)>>> {
             Regex::with_options(p, RegexOptions::default().unicode(mode))
@@ -10153,9 +12033,15 @@ fn end_anchored_capture_group_with_trailing_bytes_after_line() {
     let re = Regex::new(r"^(?<user>[a-z]+)@(?<host>[a-z.]+)$").unwrap();
     let hay = b"joe@example.com\n";
     let all = re.find_all(hay).unwrap();
-    assert_eq!(all.iter().map(|m| (m.start, m.end)).collect::<Vec<_>>(), vec![(0, 15)]);
+    assert_eq!(
+        all.iter().map(|m| (m.start, m.end)).collect::<Vec<_>>(),
+        vec![(0, 15)]
+    );
     let caps = re.captures_all(hay).unwrap();
-    assert_eq!(caps[0].spans(), &[Some((0, 15)), Some((0, 3)), Some((4, 15))]);
+    assert_eq!(
+        caps.get(0).unwrap().spans(),
+        &[Some((0, 15)), Some((0, 3)), Some((4, 15))]
+    );
 }
 
 #[test]
@@ -10163,17 +12049,22 @@ fn capture_group_adjacent_to_top_wildcard() {
     use resharp::Regex;
     let re = Regex::new(r"_*(?<x>a)").unwrap();
     let caps = re.captures_all(b"za").unwrap();
-    assert_eq!(caps[0].spans(), &[Some((0, 2)), Some((1, 2))]);
+    assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 2)), Some((1, 2))]);
 
     let re = Regex::new(r"(?<x>a)_*").unwrap();
     let caps = re.captures_all(b"az").unwrap();
-    assert_eq!(caps[0].spans(), &[Some((0, 2)), Some((0, 1))]);
+    assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 2)), Some((0, 1))]);
 }
 
 #[test]
 fn stale_nested_capture_after_abandoned_quantifier_backoff() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
         let re = Regex::with_options(
             r".*(?P<g2>(?P<g1>(?=a))?)",
@@ -10181,7 +12072,11 @@ fn stale_nested_capture_after_abandoned_quantifier_backoff() {
         )
         .unwrap();
         let caps = re.captures_all(b"ba").unwrap();
-        assert_eq!(caps[0].spans(), &[Some((0, 2)), Some((2, 2)), None], "({mode:?})");
+        assert_eq!(
+            caps.get(0).unwrap().spans(),
+            &[Some((0, 2)), Some((2, 2)), None],
+            "({mode:?})"
+        );
     }
 }
 
@@ -10189,9 +12084,19 @@ fn stale_nested_capture_after_abandoned_quantifier_backoff() {
 #[ignore = "slow in debug (unicode word-class build); run with --ignored or in release"]
 fn optional_word_boundary_before_bounded_repeated_z_anchor() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     for mode in modes {
-        for pat in [r"\B?\z{2}", r"\b?\z{2}", r"\A?\z{2}", r"(?:(?<=a)(?=b)|(?<=b))?\z{2}"] {
+        for pat in [
+            r"\B?\z{2}",
+            r"\b?\z{2}",
+            r"\A?\z{2}",
+            r"(?:(?<=a)(?=b)|(?<=b))?\z{2}",
+        ] {
             let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
             let ms = re.find_all(b"ab").unwrap();
             assert_eq!(
@@ -10207,7 +12112,12 @@ fn optional_word_boundary_before_bounded_repeated_z_anchor() {
 #[ignore = "slow in debug (unicode word-class build); run with --ignored or in release"]
 fn optional_anchor_before_lookbehind_forces_match_at_end() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let cases: &[(&str, &[u8], &[(usize, usize)])] = &[
         (r"\A?(?<!b)", b"ab", &[(0, 0), (1, 1)]),
         (r"\A?(?<!.)", b"ab", &[(0, 0)]),
@@ -10240,7 +12150,12 @@ fn optional_anchor_before_lookbehind_forces_match_at_end() {
 #[ignore = "slow in debug (unicode word-class build); run with --ignored or in release"]
 fn mandatory_boundary_before_anchor_forces_failing_lookbehind() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let cases: &[(&str, &[u8], &[(usize, usize)])] = &[
         (r"\b\A(?<!^)", b"a", &[]),
         (r"\A(?<!^)", b"a", &[]),
@@ -10269,12 +12184,25 @@ fn mandatory_boundary_before_anchor_forces_failing_lookbehind() {
 #[ignore = "slow in debug (unicode word-class build); run with --ignored or in release"]
 fn repeated_end_anchor_then_boundary_is_rejected_like_the_bare_anchor() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
-    let pats = [r"(?-m)$\b", r"(?-m)${2}\b^?", r"(?-m)\z{3}\B^?", r"(?-m)${2,4}\b${2,2}"];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
+    let pats = [
+        r"(?-m)$\b",
+        r"(?-m)${2}\b^?",
+        r"(?-m)\z{3}\B^?",
+        r"(?-m)${2,4}\b${2,2}",
+    ];
     for mode in modes {
         for pat in pats {
             let r = Regex::with_options(pat, RegexOptions::default().unicode(mode));
-            assert!(r.is_err(), "pattern={pat:?} mode={mode:?} should be rejected");
+            assert!(
+                r.is_err(),
+                "pattern={pat:?} mode={mode:?} should be rejected"
+            );
         }
     }
 }
@@ -10283,7 +12211,12 @@ fn repeated_end_anchor_then_boundary_is_rejected_like_the_bare_anchor() {
 #[ignore = "slow in debug (unicode word-class build); run with --ignored or in release"]
 fn order_dependent_anchor_concat_b_a_caret() {
     use resharp::{Regex, RegexOptions, UnicodeMode};
-    let modes = [UnicodeMode::Ascii, UnicodeMode::Default, UnicodeMode::Full, UnicodeMode::Javascript];
+    let modes = [
+        UnicodeMode::Ascii,
+        UnicodeMode::Default,
+        UnicodeMode::Full,
+        UnicodeMode::Javascript,
+    ];
     let cases: &[(&str, &[u8], &[(usize, usize)])] = &[
         (r"\B\A^", b".b", &[(0, 0)]),
         (r"\B^\A", b".b", &[(0, 0)]),
@@ -10344,7 +12277,9 @@ fn convergence_prefix_find_all_no_quadratic_over_long_spans() {
     let re = Regex::new("([^/?&]+)=([^?&]+)").unwrap();
     assert!(re.uses_convergence_prefix());
 
-    let unit = "GET /health HTTP/1.1 host=localhost status=204 bytes=17\nplain text line here\n".repeat(20) + "&";
+    let unit = "GET /health HTTP/1.1 host=localhost status=204 bytes=17\nplain text line here\n"
+        .repeat(20)
+        + "&";
     let time_it = |n: usize| -> f64 {
         let input = unit.repeat(n);
         let mut best = f64::INFINITY;
@@ -10370,7 +12305,8 @@ fn convergence_prefix_find_all_no_quadratic_over_long_spans() {
 #[cfg(feature = "convergence_prefix")]
 fn convergence_prefix_is_match_no_quadratic() {
     use resharp::{Regex, RegexOptions};
-    let re = Regex::with_options("a*:[^b]+", RegexOptions::default().force_convergence(true)).unwrap();
+    let re =
+        Regex::with_options("a*:[^b]+", RegexOptions::default().force_convergence(true)).unwrap();
     assert!(re.uses_convergence_prefix());
 
     let build = |n: usize| -> Vec<u8> {
@@ -10402,7 +12338,10 @@ fn convergence_prefix_is_match_no_quadratic() {
 #[test]
 fn algebra_simplify_is_language_preserving_and_smaller() {
     let cases: &[(&str, &str)] = &[
-        ("7[26]|8[048]|0[48]|4[048]|2[048]|1[26]|3[26]|9[26]|5[26]|6[048]", "(0[48]|[13579][26]|[2468][048])"),
+        (
+            "7[26]|8[048]|0[48]|4[048]|2[048]|1[26]|3[26]|9[26]|5[26]|6[048]",
+            "(0[48]|[13579][26]|[2468][048])",
+        ),
         ("[a-z]+|[a-z]{2}", "[a-z]+"),
         ("(abc|abd)&_*b_*", "ab[cd]"),
         ("x(ab|cb)|x(a|c)d", "x[ac][bd]"),
@@ -10414,7 +12353,10 @@ fn algebra_simplify_is_language_preserving_and_smaller() {
         assert_eq!(b.pp(simpl), want, "pattern={pat}");
         assert_eq!(b.subsumes(node, simpl), Some(true), "pattern={pat}");
         assert_eq!(b.subsumes(simpl, node), Some(true), "pattern={pat}");
-        assert!(b.tree_size(simpl, 9999) < b.tree_size(node, 9999), "pattern={pat}");
+        assert!(
+            b.tree_size(simpl, 9999) < b.tree_size(node, 9999),
+            "pattern={pat}"
+        );
     }
 }
 
@@ -10441,23 +12383,49 @@ fn random_pattern(r: &mut XorShift, depth: usize, bounded: bool) -> String {
     }
     let d = depth - 1;
     match r.below(14) {
-        0 | 1 => format!("{}{}", random_pattern(r, d, bounded), random_pattern(r, d, bounded)),
-        2 | 3 => format!("(?:{}|{})", random_pattern(r, d, bounded), random_pattern(r, d, bounded)),
+        0 | 1 => format!(
+            "{}{}",
+            random_pattern(r, d, bounded),
+            random_pattern(r, d, bounded)
+        ),
+        2 | 3 => format!(
+            "(?:{}|{})",
+            random_pattern(r, d, bounded),
+            random_pattern(r, d, bounded)
+        ),
         4 => format!("(?:{})*", random_pattern(r, d, bounded)),
         5 => format!("(?:{})+", random_pattern(r, d, bounded)),
         6 => format!("(?:{})?", random_pattern(r, d, bounded)),
-        7 if bounded => format!("(?:{}){{{},{}}}", random_pattern(r, d, bounded), r.below(2), 1 + r.below(3)),
-        7 => format!("(?:{})*{}", random_pattern(r, d, bounded), random_pattern(r, d, bounded)),
+        7 if bounded => format!(
+            "(?:{}){{{},{}}}",
+            random_pattern(r, d, bounded),
+            r.below(2),
+            1 + r.below(3)
+        ),
+        7 => format!(
+            "(?:{})*{}",
+            random_pattern(r, d, bounded),
+            random_pattern(r, d, bounded)
+        ),
         8 => format!("(?={})", random_pattern(r, d, bounded)),
         9 => format!("(?!{})", random_pattern(r, d, bounded)),
         10 => format!("(?<={})", random_pattern(r, d, bounded)),
-        11 => format!("(?:{}&{})", random_pattern(r, d, bounded), random_pattern(r, d, bounded)),
+        11 => format!(
+            "(?:{}&{})",
+            random_pattern(r, d, bounded),
+            random_pattern(r, d, bounded)
+        ),
         12 => format!("~(?:{})", random_pattern(r, d, bounded)),
         _ => random_pattern(r, 0, bounded),
     }
 }
 
-fn forced_divergences(pat: &str, opts: impl Fn() -> RegexOptions, inputs: &[&[u8]], out: &mut Vec<String>) {
+fn forced_divergences(
+    pat: &str,
+    opts: impl Fn() -> RegexOptions,
+    inputs: &[&[u8]],
+    out: &mut Vec<String>,
+) {
     let mut noprefix = opts();
     noprefix.disable_prefixes = true;
     let (Ok(dflt), Ok(forced), Ok(np)) = (
@@ -10471,7 +12439,10 @@ fn forced_divergences(pat: &str, opts: impl Fn() -> RegexOptions, inputs: &[&[u8
         let d = format!("{:?}", dflt.find_all(inp));
         let f = format!("{:?}", forced.find_all(inp));
         if d != f && format!("{:?}", np.find_all(inp)) == d {
-            out.push(format!("pat={pat:?} inp={:?} default={d} forced={f}", String::from_utf8_lossy(inp)));
+            out.push(format!(
+                "pat={pat:?} inp={:?} default={d} forced={f}",
+                String::from_utf8_lossy(inp)
+            ));
         }
     }
 }
@@ -10481,15 +12452,29 @@ fn forced_divergences(pat: &str, opts: impl Fn() -> RegexOptions, inputs: &[&[u8
 fn forced_linear_vs_default() {
     let mut out = Vec::new();
     for f in [
-        "basic.toml", "anchors.toml", "lookaround.toml", "edge_cases.toml", "word_boundary.toml",
-        "cross_feature.toml", "semantics.toml", "boolean.toml", "paragraph.toml",
-        "convergence.toml", "literal_alt.toml", "date_pattern.toml",
+        "basic.toml",
+        "anchors.toml",
+        "lookaround.toml",
+        "edge_cases.toml",
+        "word_boundary.toml",
+        "cross_feature.toml",
+        "semantics.toml",
+        "boolean.toml",
+        "paragraph.toml",
+        "convergence.toml",
+        "literal_union.toml",
+        "date_pattern.toml",
     ] {
         for tc in &load_tests(f) {
             if tc.ignore || tc.expect_error || tc.anchored {
                 continue;
             }
-            forced_divergences(&tc.pattern, || case_options(tc), &[tc.input.as_bytes()], &mut out);
+            forced_divergences(
+                &tc.pattern,
+                || case_options(tc),
+                &[tc.input.as_bytes()],
+                &mut out,
+            );
         }
     }
     let mut r = XorShift(0x2545_f491_4f6c_dd1d);
@@ -10506,7 +12491,12 @@ fn forced_linear_vs_default() {
         let refs: Vec<&[u8]> = inputs.iter().map(|v| v.as_slice()).collect();
         forced_divergences(&pat, RegexOptions::default, &refs, &mut out);
     }
-    assert!(out.is_empty(), "{} divergences:\n{}", out.len(), out[..out.len().min(15)].join("\n"));
+    assert!(
+        out.is_empty(),
+        "{} divergences:\n{}",
+        out.len(),
+        out[..out.len().min(15)].join("\n")
+    );
 }
 
 #[test]
@@ -10525,7 +12515,10 @@ fn rev_lookahead_past_end_under_intersection() {
     ];
     for &(pat, inp, want) in cases {
         for noprefix in [false, true] {
-            let o = RegexOptions { disable_prefixes: noprefix, ..Default::default() };
+            let o = RegexOptions {
+                disable_prefixes: noprefix,
+                ..Default::default()
+            };
             let got: Vec<(usize, usize)> = Regex::with_options(pat, o)
                 .unwrap()
                 .find_all(inp.as_bytes())
@@ -10596,14 +12589,19 @@ fn word_boundary_after_mixed_class_matches_oracle() {
         let cap_pat = format!("(?P<g>{x}){wb}{}", y.unwrap_or(""));
         let rc = Regex::new(&cap_pat).unwrap_or_else(|e| panic!("compile {cap_pat:?}: {e}"));
         for hardened in [false, true] {
-            let r = Regex::with_options(&pat, RegexOptions::default().hardening(if hardened {
-                resharp::HardeningMode::Always
-            } else {
-                resharp::HardeningMode::Auto
-            }))
-                .unwrap_or_else(|e| panic!("compile {pat:?}: {e}"));
+            let r = Regex::with_options(
+                &pat,
+                RegexOptions::default().hardening(if hardened {
+                    resharp::HardeningMode::Always
+                } else {
+                    resharp::HardeningMode::Auto
+                }),
+            )
+            .unwrap_or_else(|e| panic!("compile {pat:?}: {e}"));
             for _ in 0..100 {
-                let d: String = (0..rng.below(8)).map(|_| alphabet[rng.below(alphabet.len())]).collect();
+                let d: String = (0..rng.below(8))
+                    .map(|_| alphabet[rng.below(alphabet.len())])
+                    .collect();
                 let want = wb_oracle(&xr, yr.as_ref(), negated, &d);
                 let spans: Vec<(usize, usize)> = want.iter().map(|&(s, e, _)| (s, e)).collect();
                 for re in [&r, &rc] {
@@ -10641,8 +12639,20 @@ fn repeat_of_lookahead_suffixed_atom_matches_its_right_nested_unrolling() {
     ] {
         let a = Regex::new(rep).unwrap();
         let b = Regex::new(unrolled).unwrap();
-        for s in [&b"cca"[..], b"cbacba", b"ccc", b"ccb", b"aac", b"aaa", b"aca"] {
-            assert_eq!(a.find_all(s).unwrap(), b.find_all(s).unwrap(), "{rep} {s:?}");
+        for s in [
+            &b"cca"[..],
+            b"cbacba",
+            b"ccc",
+            b"ccb",
+            b"aac",
+            b"aaa",
+            b"aca",
+        ] {
+            assert_eq!(
+                a.find_all(s).unwrap(),
+                b.find_all(s).unwrap(),
+                "{rep} {s:?}"
+            );
         }
     }
 }
@@ -10656,7 +12666,11 @@ fn reverse_long_concat_is_linear() {
     let n = resharp_parser::parse_ast(&mut b, &pat).unwrap();
     let before = b.num_nodes();
     b.reverse(n).unwrap();
-    assert!(b.num_nodes() - before < 100_000, "{}", b.num_nodes() - before);
+    assert!(
+        b.num_nodes() - before < 100_000,
+        "{}",
+        b.num_nodes() - before
+    );
 }
 
 #[test]
@@ -10665,7 +12679,11 @@ fn reverse_bounded_repeats_around_literal_is_linear() {
     let n = resharp_parser::parse_ast(&mut b, "[^}]{0,500}T[^)]{0,200}\\)[^}]{0,500}").unwrap();
     let before = b.num_nodes();
     b.reverse(n).unwrap();
-    assert!(b.num_nodes() - before < 10_000, "{}", b.num_nodes() - before);
+    assert!(
+        b.num_nodes() - before < 10_000,
+        "{}",
+        b.num_nodes() - before
+    );
 }
 
 #[test]
@@ -10695,7 +12713,12 @@ fn is_match_agrees_with_find_all_on_counter_pattern() {
             })
             .collect();
         let expected = !re.find_all(&line).unwrap().is_empty();
-        assert_eq!(re.is_match(&line).unwrap(), expected, "{:?}", String::from_utf8_lossy(&line));
+        assert_eq!(
+            re.is_match(&line).unwrap(),
+            expected,
+            "{:?}",
+            String::from_utf8_lossy(&line)
+        );
     }
 }
 
@@ -10729,7 +12752,11 @@ fn is_match_lookbehind_union_under_inter() {
     ] {
         let re = Regex::new(pat).unwrap();
         let expected = !re.find_all(input.as_bytes()).unwrap().is_empty();
-        assert_eq!(re.is_match(input.as_bytes()).unwrap(), expected, "{pat} on {input:?}");
+        assert_eq!(
+            re.is_match(input.as_bytes()).unwrap(),
+            expected,
+            "{pat} on {input:?}"
+        );
     }
 }
 
@@ -10743,11 +12770,17 @@ fn is_match_agrees_with_find_all_on_anchored_counter_pattern() {
     assert_eq!(re.find_all_kind_name(), "Anchored");
     let mut seed = 7u64;
     for _ in 0..3000 {
-        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         let plen = ((seed >> 33) % 30) as usize;
-        let mut line: Vec<u8> = (0..plen).map(|i| b"abz /fo"[(seed >> (i % 40)) as usize % 7]).collect();
+        let mut line: Vec<u8> = (0..plen)
+            .map(|i| b"abz /fo"[(seed >> (i % 40)) as usize % 7])
+            .collect();
         if (seed >> 20) % 3 != 0 {
-            line.extend_from_slice([&b"foo"[..], b"bar7", b"Baz", b"bar"][(seed >> 50) as usize % 4]);
+            line.extend_from_slice(
+                [&b"foo"[..], b"bar7", b"Baz", b"bar"][(seed >> 50) as usize % 4],
+            );
         }
         assert_eq!(
             re.is_match(&line).unwrap(),
@@ -10761,17 +12794,38 @@ fn is_match_agrees_with_find_all_on_anchored_counter_pattern() {
 #[test]
 fn is_match_agrees_with_find_all_on_lookaround_patterns() {
     let cases: &[(&str, &[&str])] = &[
-        (r"\b(?:|HTC/)HTC[^\r]{0,20}(?:[()/;]|$)", &["xHTC", "HTC/HTC;", "aHTC", "HTCx(", " HTC abc", "HTC"]),
-        (r"\b(?:|ab/|ab/[0-9]{1,3}/)ab[^\r]{0,5}(?:x|$)", &["ab", "xab", " ab/12/ab", "ab/1234/abx", "b ab"]),
+        (
+            r"\b(?:|HTC/)HTC[^\r]{0,20}(?:[()/;]|$)",
+            &["xHTC", "HTC/HTC;", "aHTC", "HTCx(", " HTC abc", "HTC"],
+        ),
+        (
+            r"\b(?:|ab/|ab/[0-9]{1,3}/)ab[^\r]{0,5}(?:x|$)",
+            &["ab", "xab", " ab/12/ab", "ab/1234/abx", "b ab"],
+        ),
         (r"(?<=a_*)\b", &["a", "ba", "a b", " "]),
-        (r"(?<=[ab])(?:(?<=a)|x)~(x)(?:(?:\A|(?=b))){1,3}", &["ab", "xab", "ba"]),
-        (r"\bfoo(?=\s+bar)", &["foo bar", "foobar", " foo  bar", "xfoo bar"]),
-        (r"foo(?!bar)[a-z]{0,3}\b", &["foobar", "foobaz", "foo", "foo bar"]),
+        (
+            r"(?<=[ab])(?:(?<=a)|x)~(x)(?:(?:\A|(?=b))){1,3}",
+            &["ab", "xab", "ba"],
+        ),
+        (
+            r"\bfoo(?=\s+bar)",
+            &["foo bar", "foobar", " foo  bar", "xfoo bar"],
+        ),
+        (
+            r"foo(?!bar)[a-z]{0,3}\b",
+            &["foobar", "foobaz", "foo", "foo bar"],
+        ),
         (r"..&(?:b(?!a)|ba)", &["bbb", "ba", "ab"]),
         (r"a(?=bx)b&..", &["abx", "ab", "abxx"]),
     ];
     for (pat, inputs) in cases {
-        let re = Regex::with_options(pat, RegexOptions::default().unicode(resharp::UnicodeMode::Ascii).multiline(false)).unwrap_or_else(|e| panic!("{pat}: {e:?}"));
+        let re = Regex::with_options(
+            pat,
+            RegexOptions::default()
+                .unicode(resharp::UnicodeMode::Ascii)
+                .multiline(false),
+        )
+        .unwrap_or_else(|e| panic!("{pat}: {e:?}"));
         for input in *inputs {
             assert_eq!(
                 re.is_match(input.as_bytes()).unwrap(),
@@ -10784,7 +12838,11 @@ fn is_match_agrees_with_find_all_on_lookaround_patterns() {
 
 #[test]
 fn elim_lookarounds_preserves_contains_match() {
-    let opts = || RegexOptions::default().unicode(resharp::UnicodeMode::Ascii).multiline(false);
+    let opts = || {
+        RegexOptions::default()
+            .unicode(resharp::UnicodeMode::Ascii)
+            .multiline(false)
+    };
     let cases: &[(&str, &[&str])] = &[
         (r"..&(?:b(?!a)|ba)", &["bbb", "ba", "bab", "bb"]),
         (r"(?:a(?=b)|ab)&.{2}", &["ab", "a"]),
@@ -10797,7 +12855,9 @@ fn elim_lookarounds_preserves_contains_match() {
     for (pat, inputs) in cases {
         let mut b = resharp_algebra::RegexBuilder::new();
         let n = resharp_parser::parse_ast(&mut b, pat).unwrap();
-        let Some(e) = b.try_elim_lookarounds(n) else { continue };
+        let Some(e) = b.try_elim_lookarounds(n) else {
+            continue;
+        };
         let elim = Regex::with_options(&b.pp(e), opts()).unwrap();
         let native = Regex::with_options(pat, opts()).unwrap();
         for i in *inputs {
@@ -10811,7 +12871,7 @@ fn elim_lookarounds_preserves_contains_match() {
 }
 
 #[test]
-fn wide_union_derivative_matches_every_alternative() {
+fn wide_union_derivative_matches_every_union_arm() {
     let words: Vec<String> = (0..40).map(|i| format!("w{}x{}", i, i * 7 % 13)).collect();
     let pat = format!("(?:{})", words.join("|"));
     let re = Regex::new(&pat).unwrap();
@@ -10827,7 +12887,10 @@ fn wide_union_derivative_matches_every_alternative() {
 
 #[test]
 fn nested_lookahead_budget_still_enforced_after_analysis() {
-    let opts = RegexOptions { lookahead_context_max: 0, ..Default::default() };
+    let opts = RegexOptions {
+        lookahead_context_max: 0,
+        ..Default::default()
+    };
     let re = Regex::with_options(r"a(?=b(?!c))", opts).expect("compile");
     let err = re
         .is_match(b"xxabxx")
@@ -10838,8 +12901,12 @@ fn nested_lookahead_budget_still_enforced_after_analysis() {
 #[test]
 fn negative_lookahead_is_match_long_input() {
     let re = Regex::new(r"abcd(?!\w+z)").unwrap();
-    assert!(re.is_match(format!("abcd{}", "y".repeat(1000)).as_bytes()).unwrap());
-    assert!(!re.is_match(format!("abcd{}z", "y".repeat(1000)).as_bytes()).unwrap());
+    assert!(re
+        .is_match(format!("abcd{}", "y".repeat(1000)).as_bytes())
+        .unwrap());
+    assert!(!re
+        .is_match(format!("abcd{}z", "y".repeat(1000)).as_bytes())
+        .unwrap());
 }
 
 #[test]
@@ -10847,7 +12914,13 @@ fn word_boundary_is_match_uses_prefix_and_agrees_with_find_all() {
     let pat = r"error\b[\t\x0b\f ]*[\t\x0b-\r :-]*[^\r]*";
     let re = Regex::new(pat).unwrap();
     assert!(re.has_fwd_prefix());
-    let inputs = ["error  foo", "an error: x", "errorx y", "no match here", "error"];
+    let inputs = [
+        "error  foo",
+        "an error: x",
+        "errorx y",
+        "no match here",
+        "error",
+    ];
     for i in inputs {
         assert_eq!(
             re.is_match(i.as_bytes()).unwrap(),
@@ -10916,9 +12989,11 @@ fn reverse_walk_of_counted_star_run_grows_linearly() {
 #[test]
 fn nested_bounded_repeat_nodes_grow_linearly() {
     let nodes = |n: usize| {
-        Regex::new(&format!(r"acceptez[^\r]{{0,{n}}}l[^\r]{{0,{n}}}utilisation"))
-            .unwrap()
-            .node_count()
+        Regex::new(&format!(
+            r"acceptez[^\r]{{0,{n}}}l[^\r]{{0,{n}}}utilisation"
+        ))
+        .unwrap()
+        .node_count()
     };
     let (n100, n200) = (nodes(100), nodes(200));
     assert!(
@@ -11004,13 +13079,21 @@ fn teddy_check(pats: &[&str], filler: &str) {
 
 #[test]
 fn teddy_prefix_non_ascii_literals_match_at_every_alignment() {
-    teddy_check(&["café au lait", "naïve brûlée", "über straße", "señor Ñandú"], "x ");
+    teddy_check(
+        &["café au lait", "naïve brûlée", "über straße", "señor Ñandú"],
+        "x ",
+    );
     teddy_check(&["日本語のテキスト", "中文文本内容", "한국어텍스트"], "ab ");
 }
 
 #[test]
 fn teddy_prefix_ascii_near_misses_do_not_match() {
-    let pats = ["Sherlock Holmes", "John Watson", "Irene Adler", "Mycroft Holmes"];
+    let pats = [
+        "Sherlock Holmes",
+        "John Watson",
+        "Irene Adler",
+        "Mycroft Holmes",
+    ];
     teddy_check(&pats, "Cherlock Zolmes Jhn Wats Mrene Adder ");
     teddy_check(&pats, "Jherlock Solmes Iohn Matson Srene Odler ");
 }
@@ -11029,26 +13112,38 @@ fn bounded_self_overlapping_find_all_matches_plain_dfa() {
     for p in pats {
         let bounded = Regex::new(p).unwrap();
         assert_eq!(bounded.find_all_kind_name(), "Bounded", "{p}");
-        let plain = Regex::with_options(p, RegexOptions { disable_prefixes: true, ..RegexOptions::default() }).unwrap();
+        let plain = Regex::with_options(
+            p,
+            RegexOptions {
+                disable_prefixes: true,
+                ..RegexOptions::default()
+            },
+        )
+        .unwrap();
         for start in 0..hay.len() {
             let h = &hay.as_bytes()[start..];
-            assert_eq!(bounded.find_all(h).unwrap(), plain.find_all(h).unwrap(), "{p} at {start}");
-            assert_eq!(bounded.is_match(h).unwrap(), !plain.find_all(h).unwrap().is_empty(), "{p} is_match at {start}");
+            assert_eq!(
+                bounded.find_all(h).unwrap(),
+                plain.find_all(h).unwrap(),
+                "{p} at {start}"
+            );
+            assert_eq!(
+                bounded.is_match(h).unwrap(),
+                !plain.find_all(h).unwrap().is_empty(),
+                "{p} is_match at {start}"
+            );
         }
     }
 }
 
 #[test]
-fn word_boundary_after_multibyte_alternation_resolves_like_class() {
-    for (alt, class) in [
-        (r"x(?:ä|ö)\b", r"x[äö]\b"),
-        (r"x(?:ä|ö)+\b", r"x[äö]+\b"),
-    ] {
-        let a = Regex::new(alt).unwrap();
+fn word_boundary_after_multibyte_union_resolves_like_class() {
+    for (union, class) in [(r"x(?:ä|ö)\b", r"x[äö]\b"), (r"x(?:ä|ö)+\b", r"x[äö]+\b")] {
+        let a = Regex::new(union).unwrap();
         let c = Regex::new(class).unwrap();
         assert!(
             a.node_count() * 5 <= c.node_count() * 6,
-            "{alt}={} {class}={}",
+            "{union}={} {class}={}",
             a.node_count(),
             c.node_count()
         );
@@ -11059,14 +13154,22 @@ fn word_boundary_after_multibyte_alternation_resolves_like_class() {
 #[test]
 fn ordered_union_beyond_u16_states_equals_union_of_its_arms() {
     let all = include_bytes!("../../data/haystacks/ru-sampled.txt");
-    let end = all.iter().enumerate().filter(|&(_, &b)| b == b'\n').nth(2499).unwrap().0 + 1;
+    let end = all
+        .iter()
+        .enumerate()
+        .filter(|&(_, &b)| b == b'\n')
+        .nth(2499)
+        .unwrap()
+        .0
+        + 1;
     let build = |p: &str| {
         let mut o = RegexOptions::default().unicode(resharp::UnicodeMode::Full);
         o.max_node_capacity = 6_000_000;
         Regex::with_options(p, o).unwrap()
     };
     let union = build(r".*\w{5}.*[аоуыз].*|.*[аоуыз].*\w{5}.*");
-    let mut expected: Vec<resharp::Match> = build(r".*\w{5}.*[аоуыз].*").find_all(&all[..end]).unwrap();
+    let mut expected: Vec<resharp::Match> =
+        build(r".*\w{5}.*[аоуыз].*").find_all(&all[..end]).unwrap();
     expected.extend(build(r".*[аоуыз].*\w{5}.*").find_all(&all[..end]).unwrap());
     expected.sort_by_key(|m| (m.start, m.end));
     expected.dedup();
@@ -11095,16 +13198,24 @@ fn max_dfa_capacity_above_u16_is_accepted_with_wide_state() {
         max_dfa_capacity: u16::MAX as usize + 1,
         ..Default::default()
     };
-    assert!(Regex::with_options("a+", opts).unwrap().is_match(b"aa").unwrap());
+    assert!(Regex::with_options("a+", opts)
+        .unwrap()
+        .is_match(b"aa")
+        .unwrap());
 }
 
 #[test]
 fn trailing_line_star_after_literals_is_not_hardened() {
-    for p in [r"(?m)^.*1.*1.*$", r"(?m)^.*(1.*){5}$", r"(?m)^.*[éá].*[éá].*$"] {
+    for p in [
+        r"(?m)^.*1.*1.*$",
+        r"(?m)^.*(1.*){5}$",
+        r"(?m)^.*[éá].*[éá].*$",
+    ] {
         let re = Regex::with_options(p, RegexOptions::default().multiline(true)).unwrap();
         assert_eq!(re.find_all_kind_name(), "Dfa", "{p}");
     }
-    let re = Regex::with_options(r"(?m)^.*1.*1.*$", RegexOptions::default().multiline(true)).unwrap();
+    let re =
+        Regex::with_options(r"(?m)^.*1.*1.*$", RegexOptions::default().multiline(true)).unwrap();
     let got: Vec<(usize, usize)> = re
         .find_all(b"a1b1c\nxx1\n11\n")
         .unwrap()
@@ -11116,53 +13227,109 @@ fn trailing_line_star_after_literals_is_not_hardened() {
 
 #[test]
 fn full_mode_line_start_collapse_keeps_spans() {
-    let opts = RegexOptions::default().multiline(true).unicode(resharp::UnicodeMode::Full);
+    let opts = RegexOptions::default()
+        .multiline(true)
+        .unicode(resharp::UnicodeMode::Full);
     let re = Regex::with_options(r"(?m)^.*1.*1.*$", opts).unwrap();
     let spans = |h: &[u8]| -> Vec<(usize, usize)> {
-        re.find_all(h).unwrap().iter().map(|m| (m.start, m.end)).collect()
+        re.find_all(h)
+            .unwrap()
+            .iter()
+            .map(|m| (m.start, m.end))
+            .collect()
     };
     assert_eq!(spans("é1é\n1é1\nx\n".as_bytes()), vec![(6, 10)]);
     assert_eq!(spans(b"a1b1c\xff\nx1y1z\n"), vec![(7, 12)]);
-    assert_eq!(spans(b"a1b1\xff\n\xff1\x801\n"), Vec::<(usize, usize)>::new());
+    assert_eq!(
+        spans(b"a1b1\xff\n\xff1\x801\n"),
+        Vec::<(usize, usize)>::new()
+    );
     assert!(re.is_match(b"x1y1z").unwrap());
     assert!(!re.is_match(b"a1b1c\xff").unwrap());
 }
 
 fn spans_in(mode: resharp::UnicodeMode, pat: &str, hay: &[u8]) -> Vec<(usize, usize)> {
     let re = Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
-    re.find_all(hay).unwrap().iter().map(|m| (m.start, m.end)).collect()
+    re.find_all(hay)
+        .unwrap()
+        .iter()
+        .map(|m| (m.start, m.end))
+        .collect()
 }
 
 #[test]
 fn negated_class_repeat_is_codepoint_wide_on_invalid_utf8() {
     use resharp::UnicodeMode::{Default, Full};
     for mode in [Default, Full] {
-        assert_eq!(spans_in(mode, "[^,]+", b"a\xffb,c"), vec![(0, 1), (2, 3), (4, 5)]);
+        assert_eq!(
+            spans_in(mode, "[^,]+", b"a\xffb,c"),
+            vec![(0, 1), (2, 3), (4, 5)]
+        );
         assert_eq!(spans_in(mode, "[^,]*,", b"a\xffb,c"), vec![(2, 4)]);
         assert_eq!(spans_in(mode, "[^,]{1,}", b"a\xffb"), vec![(0, 1), (2, 3)]);
     }
 }
 
 fn lcg(state: &mut u64) -> u64 {
-    *state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    *state = state
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
     *state >> 33
 }
 
 fn random_utf8(state: &mut u64, len: usize) -> String {
     const ALPHABET: [char; 17] = [
-        'a', 'b', 'x', ',', ',', '\n', ' ', '1', '%', 'õ', 'ä', 'ü', 'š', 'ž', '中', '😀', '\u{10FFFF}',
+        'a',
+        'b',
+        'x',
+        ',',
+        ',',
+        '\n',
+        ' ',
+        '1',
+        '%',
+        'õ',
+        'ä',
+        'ü',
+        'š',
+        'ž',
+        '中',
+        '😀',
+        '\u{10FFFF}',
     ];
-    (0..len).map(|_| ALPHABET[lcg(state) as usize % ALPHABET.len()]).collect()
+    (0..len)
+        .map(|_| ALPHABET[lcg(state) as usize % ALPHABET.len()])
+        .collect()
 }
 
 #[test]
 fn negated_class_default_matches_full_on_random_valid_utf8() {
     use resharp::UnicodeMode::{Default, Full};
     let pats = [
-        "[^,]+", "[^,]*", "[^,]+,", "[^\\n]+\\n", "[^\\n]*\\n", "x[^,]*", "[^,]*x", "[^,]+x[^,]+",
-        "[^,\\n]+", "[^ a]+", "[^a-z]+", "[^a-z]*1", "[^%]+%", "^[^,]+", "[^,]+$", "(?:[^,]+,)+",
-        "[^,]+|x+", "[^,]*&~(_*x_*)", "([^,]+),([^,]+)", "a[^,]{0,}b", "[^,]+(?=,)", "(?<=,)[^,]+",
-        "[^\\n]*\\n[^\\n]*", "[^1]+1[^1]+",
+        "[^,]+",
+        "[^,]*",
+        "[^,]+,",
+        "[^\\n]+\\n",
+        "[^\\n]*\\n",
+        "x[^,]*",
+        "[^,]*x",
+        "[^,]+x[^,]+",
+        "[^,\\n]+",
+        "[^ a]+",
+        "[^a-z]+",
+        "[^a-z]*1",
+        "[^%]+%",
+        "^[^,]+",
+        "[^,]+$",
+        "(?:[^,]+,)+",
+        "[^,]+|x+",
+        "[^,]*&~(_*x_*)",
+        "([^,]+),([^,]+)",
+        "a[^,]{0,}b",
+        "[^,]+(?=,)",
+        "(?<=,)[^,]+",
+        "[^\\n]*\\n[^\\n]*",
+        "[^1]+1[^1]+",
     ];
     let mut st = 0x5eed_u64;
     for pat in pats {
@@ -11172,7 +13339,11 @@ fn negated_class_default_matches_full_on_random_valid_utf8() {
             let len = (lcg(&mut st) % 40) as usize;
             let hay = random_utf8(&mut st, len);
             let spans = |re: &Regex| -> Vec<(usize, usize)> {
-                re.find_all(hay.as_bytes()).unwrap().iter().map(|m| (m.start, m.end)).collect()
+                re.find_all(hay.as_bytes())
+                    .unwrap()
+                    .iter()
+                    .map(|m| (m.start, m.end))
+                    .collect()
             };
             let want = spans(&full);
             assert_eq!(spans(&fast), want, "default vs full: {pat} on {hay:?}");
@@ -11253,4 +13424,168 @@ fn lookahead_dfa_agrees_with_hardened_on_random_inputs() {
             );
         }
     }
+}
+
+#[test]
+fn capture_group_inside_complement_reports_dedicated_error() {
+    use resharp::Regex;
+    for p in [r"~((?P<a>ab))", r"x~(a(?P<g>b)c)", r"~((?:(?P<a>a)|b)c)"] {
+        let err = Regex::new(p).err().unwrap_or_else(|| panic!("{p} accepted"));
+        assert!(
+            format!("{err:?}").contains("CaptureGroupInComplement"),
+            "{p}: {err}"
+        );
+    }
+}
+
+#[test]
+fn captures_all_shared_slots_eq_clone_debug() {
+    let re = resharp::Regex::new(r"(?P<a>\d)(?P<b>x)?").unwrap();
+    let caps = re.captures_all(b"1x 2 1x").unwrap();
+    assert_eq!(caps.len(), 3);
+    assert_eq!(caps.get(0).unwrap().spans(), &[Some((0, 2)), Some((0, 1)), Some((1, 2))]);
+    assert_eq!(caps.get(1).unwrap().spans(), &[Some((3, 4)), Some((3, 4)), None]);
+    assert_eq!(caps.get(2).unwrap().spans(), &[Some((5, 7)), Some((5, 6)), Some((6, 7))]);
+    assert_eq!(caps.get(1).unwrap().clone(), caps.get(1).unwrap());
+    assert_ne!(caps.get(0).unwrap(), caps.get(1).unwrap());
+    assert_eq!(
+        format!("{:?}", caps.get(1).unwrap()),
+        r#"Captures { names: [None, Some("a"), Some("b")], spans: [Some((3, 4)), Some((3, 4)), None] }"#
+    );
+    assert_eq!(caps.get(2).unwrap().name("b"), Some(resharp::Match { start: 6, end: 7 }));
+}
+
+#[test]
+fn captures_string_anchors_match_line_anchors_on_single_line() {
+    use resharp::{Regex, RegexOptions};
+    let cases: [(&str, &str, &[u8]); 4] = [
+        (r"^([A-Z0-9]+);([^;]*);(x)?$", r"\A([A-Z0-9]+);([^;]*);(x)?\z", b"0041;LATIN A;x"),
+        (r"^([A-Z0-9]+);([^;]*);(x)?$", r"\A([A-Z0-9]+);([^;]*);(x)?\z", b"0041;LATIN A;"),
+        (r"^(a+)(b*)$", r"\A(a+)(b*)\z", b"aab"),
+        (r"^(a|ab)(c|bcd)$", r"\A(a|ab)(c|bcd)\z", b"abcd"),
+    ];
+    for (line, string, input) in cases {
+        let spans = |re: Regex| {
+            re.captures_all(input).unwrap().iter().map(|c| c.spans().to_vec()).collect::<Vec<_>>()
+        };
+        let ml = spans(Regex::new(line).unwrap());
+        let nm = spans(Regex::with_options(line, RegexOptions::default().multiline(false)).unwrap());
+        let sa = spans(Regex::new(string).unwrap());
+        assert_eq!(ml, nm, "{line}");
+        assert_eq!(ml, sa, "{line}");
+    }
+}
+
+#[test]
+fn captures_full_anchored_agree_with_find_all() {
+    use resharp::{Regex, RegexOptions};
+    let pats = [
+        r"\A([A-Z0-9]+);([^;]*);(x)?\z",
+        r"\A(a+)(b*)\z",
+        r"\A(a|ab)(c|bcd)\z",
+        r"\A(?:(a)|(b))+\z",
+        r"\A(.*)\n(.*)\z",
+    ];
+    let inputs: [&[u8]; 9] = [
+        b"", b"a", b"aab", b"abcd", b"ab\n", b"0041;LATIN A;x", b"0041;LATIN A;", b"x\ny", b"abab",
+    ];
+    for pat in pats {
+        let re = Regex::with_options(pat, RegexOptions::default().multiline(false)).unwrap();
+        for input in inputs {
+            let found = re.find_all(input).unwrap();
+            let caps = re.captures_all(input).unwrap();
+            assert_eq!(caps.len(), found.len(), "{pat} {input:?}");
+            for (c, m) in caps.iter().zip(&found) {
+                assert_eq!(c.get(0), Some(*m), "{pat} {input:?}");
+                assert_eq!((m.start, m.end), (0, input.len()), "{pat} {input:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn repeated_common_letter_literal_gets_rev_prefix() {
+    let hay = "dinner nn ann ban bann annn nnn nan inn. \u{e9}nn tennis nnnn annex";
+    for p in [r"\w+nn", r"[a-z]+nn", r"[a-z]+nnx?"] {
+        let re = Regex::new(p).unwrap();
+        assert!(re.prefix_kind_name().is_some(), "{p}");
+        let plain = Regex::with_options(
+            p,
+            RegexOptions {
+                disable_prefixes: true,
+                ..RegexOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            re.find_all(hay.as_bytes()).unwrap(),
+            plain.find_all(hay.as_bytes()).unwrap(),
+            "{p}"
+        );
+    }
+}
+
+#[test]
+fn capture_inside_repeat_of_two_or_more_is_rejected_with_reason() {
+    use resharp::UnicodeMode;
+    for mode in [UnicodeMode::Ascii, UnicodeMode::Default] {
+        for pat in [
+            r"(?P<g>a){2,3}",
+            r"(?P<g>a){2}",
+            r"(?P<g>a){2,}",
+            r"(?P<g>a)*",
+            r"(?P<g>a)+",
+            r"(?:b(?P<g>a)){2,5}",
+            r"(?P<g>.*){2,5}",
+        ] {
+            let err = Regex::with_options(pat, RegexOptions::default().unicode(mode))
+                .err()
+                .unwrap_or_else(|| panic!("{mode:?} {pat}: expected error"));
+            assert!(
+                format!("{err:?}").contains("CaptureGroupInRepetition"),
+                "{mode:?} {pat}: {err:?}"
+            );
+            assert!(err.to_string().contains("inside a repeat"), "{err}");
+        }
+        for pat in [r"(?P<g>a)?", r"(?P<g>a){0,1}", r"(?P<g>a){1}", r"(?P<g>a){1,1}"] {
+            Regex::with_options(pat, RegexOptions::default().unicode(mode)).unwrap();
+        }
+    }
+}
+
+#[test]
+fn unsupported_anchor_in_star_or_complement_suggests_multiline_false() {
+    for pat in [r"(a$)+", r"~(^a)", r"~(a$)b"] {
+        let err = Regex::new(pat).err().unwrap_or_else(|| panic!("{pat}: expected error"));
+        assert!(err.to_string().contains("multiline(false)"), "{pat}: {err}");
+        Regex::with_options(pat, RegexOptions::default().multiline(false)).unwrap();
+    }
+}
+
+#[test]
+fn parse_error_shows_reason_and_pattern_excerpt() {
+    let err = Regex::new(r"x(?<=a)").err().unwrap().to_string();
+    assert!(err.contains("start of the pattern"), "{err}");
+    assert!(err.contains("`(?<=a)`"), "{err}");
+    assert!(!err.contains("Position("), "{err}");
+}
+
+#[test]
+fn class_errors_name_the_cause() {
+    use resharp::UnicodeMode;
+    for pat in [r"[\u{100}]", r"\p{Greek}", r"[\p{Greek}]"] {
+        let err = Regex::with_options(pat, RegexOptions::default().unicode(UnicodeMode::Ascii)).err().unwrap().to_string();
+        assert!(err.contains("need Unicode mode"), "{pat}: {err}");
+    }
+    let err = Regex::new(r"\p{Foo}").err().unwrap().to_string();
+    assert!(err.contains("unknown Unicode class or property"), "{err}");
+    let err = Regex::new(r"[a&&b]").err().unwrap().to_string();
+    assert!(err.contains("in a character class are not supported"), "{err}");
+}
+
+#[test]
+fn multiline_hint_only_when_multiline_false_compiles() {
+    assert!(matches!(Regex::new(r"(a$)+").err().unwrap(), resharp::Error::UnsupportedInMultiline));
+    let err = Regex::new(r"(?=a)\b").err().unwrap();
+    assert!(!err.to_string().contains("multiline"), "{err}");
 }

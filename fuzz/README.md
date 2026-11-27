@@ -32,7 +32,7 @@ root is unaffected.
 - **`diff_regex`** -- differential `is_match` against the
   [`regex`](https://crates.io/crates/regex) crate, restricted to the syntax
   subset where the two engines share semantics (ascii literals, `.`, classes,
-  alternation, concatenation, grouping, greedy quantifiers). Excludes anchors,
+  union, concatenation, grouping, greedy quantifiers). Excludes anchors,
   `\b`, the perl `\w`/`\d`/`\s` classes, and all resharp-only operators, so
   leftmost-longest vs leftmost-greedy only changes match length, never
   existence. resharp runs in `UnicodeMode::Ascii` and regex runs with

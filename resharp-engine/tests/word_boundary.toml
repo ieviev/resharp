@@ -594,6 +594,18 @@ input = "päev Üks x"
 vs_regex = true
 
 [[test]]
+name = "wb_word_nn_end_unicode"
+pattern = '\w+nn\b'
+input = "xx annn nn éé ann änn"
+vs_regex = true
+
+[[test]]
+name = "wb_word_nn_end_unicode_multibyte_run"
+pattern = '\w+nn\b'
+input = "ééénnéné nn nnä ééann"
+vs_regex = true
+
+[[test]]
 name = "wb_before_nonascii_literal_after_word"
 pattern = '\bä'
 input = "xä ä"

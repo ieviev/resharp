@@ -158,14 +158,14 @@ matches = [[0, 5]]
 javascript = true
 
 [[test]]
-name = "key_value_alternation"
+name = "key_value_union"
 pattern = '[a-z]+=(?:"(?:[^"\\]|\\.)+"|[^"]\S+)'
 input = "s==name))"
 matches = [[0, 9]]
 javascript = true
 
 [[test]]
-name = "shared_wrap_literal_short_alternation_branch"
+name = "shared_wrap_literal_short_union_branch"
 pattern = '"a*"|"b"'
 input = "\"b\""
 matches = [[0, 3]]
@@ -177,3 +177,118 @@ pattern = '^\w+(?:\.\w+)+[\w.]*\w'
 input = "a.0.bc("
 matches = [[0, 6]]
 javascript = true
+
+[[test]]
+name = "word_run_nn_boundary_convergence_selected"
+pattern = '\w+nn\b'
+input = "xx annn nn"
+matches = [[3, 7]]
+prefix_kind = "Convergence"
+
+[[test]]
+name = "word_run_nn_boundary_no_left_word"
+pattern = '\w+nn\b'
+input = "nn"
+matches = []
+
+[[test]]
+name = "word_run_nn_boundary_underscore_is_word"
+pattern = '\w+nn\b'
+input = "_nn"
+matches = [[0, 3]]
+
+[[test]]
+name = "word_run_nn_boundary_word_follows"
+pattern = '\w+nn\b'
+input = "annx"
+matches = []
+
+[[test]]
+name = "word_run_nn_boundary_digit_is_word"
+pattern = '\w+nn\b'
+input = "a1nn."
+matches = [[0, 4]]
+
+[[test]]
+name = "word_run_nn_boundary_longest_run"
+pattern = '\w+nn\b'
+input = "annnn"
+matches = [[0, 5]]
+
+[[test]]
+name = "word_run_nn_boundary_two_matches"
+pattern = '\w+nn\b'
+input = "ann ann"
+matches = [[0, 3], [4, 7]]
+
+[[test]]
+name = "word_run_nn_boundary_hyphen_blocks"
+pattern = '\w+nn\b'
+input = "nn-nn"
+matches = []
+
+[[test]]
+name = "plus_literal_nn_boundary_convergence_selected"
+pattern = 'a+nn\b'
+input = "baanx aann"
+matches = [[6, 10]]
+prefix_kind = "Convergence"
+
+[[test]]
+name = "word_run_nn_boundary_two_byte_word_left"
+pattern = '\w+nn\b'
+input = "éxnn é"
+matches = [[0, 5]]
+
+[[test]]
+name = "word_run_nn_boundary_two_byte_word_only_left"
+pattern = '\w+nn\b'
+input = "ánn"
+matches = [[0, 4]]
+
+[[test]]
+name = "word_run_nn_boundary_two_byte_word_right"
+pattern = '\w+nn\b'
+input = "xnné"
+matches = []
+
+[[test]]
+name = "word_run_nn_boundary_overlapping_hits"
+pattern = '\w+nn\b'
+input = "nnn,,bnn "
+matches = [[0, 3], [5, 8]]
+
+[[test]]
+name = "word_run_nn_boundary_full_convergence_selected"
+pattern = '\w+nn\b'
+input = "xx annn nn"
+matches = [[3, 7]]
+full = true
+prefix_kind = "Convergence"
+
+[[test]]
+name = "word_run_nn_boundary_full_four_byte_word_right"
+pattern = '\w+nn\b'
+input = "xnn𝒳 xnn"
+matches = [[8, 11]]
+full = true
+
+[[test]]
+name = "word_run_nn_boundary_full_four_byte_word_left"
+pattern = '\w+nn\b'
+input = "𝒳nn 中nn"
+matches = [[0, 6], [7, 12]]
+full = true
+
+[[test]]
+name = "word_run_nn_boundary_full_three_byte_word_right"
+pattern = '\w+nn\b'
+input = "xnn中 xnn"
+matches = [[7, 10]]
+full = true
+
+[[test]]
+name = "word_run_nn_nonboundary_rev_start_without_fwd_end"
+pattern = '\w+nn\B'
+input = "nnn,,bnn_"
+matches = [[5, 8]]

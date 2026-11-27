@@ -79,7 +79,7 @@ fn word() {
 }
 
 #[test]
-fn alt() {
+fn union() {
     roundtrip(r"cat|dog|bird", &["cat dog bird fish", "catdog", ""]);
 }
 
@@ -107,7 +107,7 @@ fn ranges_prefix() {
 }
 
 #[test]
-fn bdfa_short_alt() {
+fn bdfa_short_union() {
     // small fixed-max-length pattern: triggers BDFA path in build
     roundtrip(
         r"foo|barz|qux",
@@ -131,7 +131,7 @@ fn captures_fixed_offsets_roundtrip() {
     assert_eq!(re2.capture_names(), re.capture_names());
     let input = b"logged 2024-01-15 done";
     assert_eq!(
-        re2.captures_all(input).unwrap().remove(0).spans(),
+        re2.captures_all(input).unwrap().get(0).unwrap().spans(),
         &[Some((7, 17)), Some((7, 11)), Some((12, 14)), Some((15, 17))]
     );
 }
@@ -143,7 +143,7 @@ fn captures_empty_roundtrip() {
     let bytes = re.dump().unwrap();
     let re2 = Regex::load(&bytes).unwrap();
     assert_eq!(re2.captures_kind_name(), "Empty");
-    assert_eq!(re2.captures_all(b"abc 123").unwrap().remove(0).spans(), &[Some((4, 7))]);
+    assert_eq!(re2.captures_all(b"abc 123").unwrap().get(0).unwrap().spans(), &[Some((4, 7))]);
 }
 
 #[test]

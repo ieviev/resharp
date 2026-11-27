@@ -106,7 +106,7 @@ fn minmax_aws_key() {
 }
 
 #[test]
-fn minmax_alt_suffix() {
+fn minmax_union_suffix() {
     // "Sherlock" = 8, "Holmes" = 6, suffix = 0..5
     assert_eq!(min_max("(Sherlock|Holmes)[a-z]{0,5}"), (6, 13));
 }
@@ -175,7 +175,7 @@ fn bdfa_bounded_repeat() {
 }
 
 #[test]
-fn bdfa_alt_suffix() {
+fn bdfa_union_suffix() {
     assert!(bdfa_eligible("(Sherlock|Holmes)[a-z]{0,5}"));
 }
 

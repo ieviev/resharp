@@ -3,7 +3,7 @@ javascript unicode mode tests. all tests run with UnicodeMode::Javascript.
 '''
 
 [[test]]
-name = "trailing_la_dot_alt_eol"
+name = "trailing_la_dot_union_eol"
 pattern = '.(?=a|$)'
 input = "xa xb x\nxc x"
 matches = [[0, 1], [6, 7], [11, 12]]
@@ -16,13 +16,13 @@ input = "WHENEVER you look at this pattern"
 matches = [[0, 8]]
 
 [[test]]
-name = "trailing_la_word_alt_eol"
+name = "trailing_la_word_union_eol"
 pattern = '\w(?=a|$)'
 input = "xa xb x\nxc x"
 matches = [[0, 1], [6, 7], [11, 12]]
 
 [[test]]
-name = "alt_prefix_emu_dfn_mixed"
+name = "union_prefix_emu_dfn_mixed"
 pattern = 'EMU-(?!CLAUSE|XREF|ANNEX|INTRO)|DFN'
 input = "DFN foo EMU-XX bar EMU-CLAUSE baz DFN qux"
 matches = [[0, 3], [8, 12], [34, 37]]

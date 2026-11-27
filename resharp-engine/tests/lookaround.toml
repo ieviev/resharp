@@ -527,13 +527,13 @@ matches = []
 
 
 [[test]]
-name = "lookahead_der_alt_body"
+name = "lookahead_der_union_body"
 pattern = '(cat|dog)(?=s)'
 input = "cats dogs"
 matches = [[0, 3], [5, 8]]
 
 [[test]]
-name = "lookahead_der_alt_body_no_s"
+name = "lookahead_der_union_body_no_s"
 pattern = '(cat|dog)(?=s)'
 input = "cat dog"
 matches = []
@@ -547,19 +547,19 @@ matches = [[0, 12]]
 
 
 [[test]]
-name = "wb_digit_alt_basic"
+name = "wb_digit_union_basic"
 pattern = '\b(?:4\d{3}|5\d{3}|6\d{3})\b'
 input = "pay 4123 or 9999"
 matches = [[4, 8]]
 
 [[test]]
-name = "wb_digit_alt_no_match"
+name = "wb_digit_union_no_match"
 pattern = '\b(?:4\d{3}|5\d{3}|6\d{3})\b'
 input = "pay 9999 or 8888"
 matches = []
 
 [[test]]
-name = "wb_digit_alt_multiple"
+name = "wb_digit_union_multiple"
 pattern = '\b(?:4\d|5\d|6\d)\b'
 input = "41 52 63 71"
 matches = [[0, 2], [3, 5], [6, 8]]
@@ -874,7 +874,7 @@ input = "ab"
 matches = [[1, 1]]
 
 [[test]]
-name = "lookahead_alt_end_of_line"
+name = "lookahead_union_end_of_line"
 pattern = 'x(?=a|$)'
 input = "xa xb x\nxc x"
 matches = [[0, 1], [6, 7], [11, 12]]
@@ -1434,14 +1434,14 @@ matches = []
 ascii = true
 
 [[test]]
-name = "literal_or_lookbehind_alternation_single_occurrence"
+name = "literal_or_lookbehind_union_single_occurrence"
 pattern = '(?:b|(?<=(?:-|:)))c'
 input = "b-c"
 matches = [[2, 3]]
 ascii = true
 
 [[test]]
-name = "literal_or_lookbehind_alternation_one_repeat"
+name = "literal_or_lookbehind_union_one_repeat"
 pattern = '(?:b|(?<=(?:-|:))){1}c'
 input = "b-c"
 matches = [[2, 3]]
@@ -1589,27 +1589,27 @@ input = ":cba"
 matches = [[0, 3]]
 
 [[test]]
-name = "lookbehind_alternation_spurious_empty_match_at_eos"
+name = "lookbehind_union_spurious_empty_match_at_eos"
 pattern = '(?<=bb|dd)(?:)*'
 input = "db"
 matches = []
 
 [[test]]
-name = "lookbehind_alternation_spurious_empty_match_at_eos_ascii"
+name = "lookbehind_union_spurious_empty_match_at_eos_ascii"
 pattern = '(?<=bb|dd)(?:)*'
 ascii = true
 input = "db"
 matches = []
 
 [[test]]
-name = "lookbehind_alternation_spurious_empty_match_at_eos_full"
+name = "lookbehind_union_spurious_empty_match_at_eos_full"
 pattern = '(?<=bb|dd)(?:)*'
 full = true
 input = "db"
 matches = []
 
 [[test]]
-name = "lookbehind_alternation_spurious_empty_match_at_eos_javascript"
+name = "lookbehind_union_spurious_empty_match_at_eos_javascript"
 pattern = '(?<=bb|dd)(?:)*'
 javascript = true
 input = "db"

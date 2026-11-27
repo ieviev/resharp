@@ -25,7 +25,7 @@ fn pcre2_regex(pat: &str) -> pcre2::bytes::Regex {
 
 fn sum_resharp(re: &resharp::Regex, input: &[u8]) -> u64 {
     let mut acc = 0u64;
-    for caps in re.captures_all(input).unwrap() {
+    for caps in re.captures_all(input).unwrap().iter() {
         for (s, e) in caps.spans()[1..].iter().flatten() {
             acc = acc.wrapping_add(*s as u64).wrapping_add(*e as u64);
         }
@@ -86,6 +86,9 @@ macro_rules! bench_captures {
         });
 
         let re_regex = regex::bytes::Regex::new(pattern).unwrap();
+        $group.bench_function("regex-find-only", |b| {
+            b.iter(|| black_box(re_regex.find_iter(black_box(input)).count()));
+        });
         $group.bench_function("regex", |b| {
             b.iter(|| black_box(sum_regex(&re_regex, black_box(input))));
         });

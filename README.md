@@ -3,7 +3,7 @@
 [![crates.io](https://img.shields.io/crates/v/resharp.svg)](https://crates.io/crates/resharp)
 [![docs.rs](https://docs.rs/resharp/badge.svg)](https://docs.rs/resharp)
 
-A high-performance, derivative-based regex engine with first-class support for **intersection** (`&`) and **complement** (`~`). Non-backtracking. Built for complex patterns (large alternations, lookarounds, boolean combinations) that make other engines degrade or fall back to slower paths.
+A high-performance, derivative-based regex engine with first-class support for **intersection** (`&`) and **complement** (`~`). Non-backtracking. Built for complex patterns (large unions, lookarounds, boolean combinations) that make other engines degrade or fall back to slower paths.
 
 [paper](https://dl.acm.org/doi/10.1145/3704837) | [blog post](https://iev.ee/blog/symbolic-derivatives-and-the-rust-rewrite-of-resharp/) | [syntax docs](https://github.com/ieviev/resharp/blob/main/docs/syntax.md) | [dotnet version](https://github.com/ieviev/resharp-dotnet) and [web playground](https://ieviev.github.io/resharp-webapp/)
 
@@ -26,7 +26,7 @@ let matches = re.find_all(b"try Hunter2024 or password1").unwrap();
 On standard patterns RE# matches [`regex`](https://crates.io/crates/regex) throughput. Key features:
 
 - intersection (`&`), complement (`~`) and lookarounds
-- large alternations with high throughput (at the cost of memory)
+- large unions with high throughput (at the cost of memory)
 - linear time for **all matches**, see [hardened mode](docs/features.md#hardened-mode)
 - fail-loud behavior: capacity / lookahead overflow returns `Err` instead of silently degrading
 

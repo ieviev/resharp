@@ -9,9 +9,12 @@ use regex_syntax::{
 use crate::unicode_tables::CASE_EXTRA;
 use crate::unicode_tables::{PERL_DIGIT, PERL_SPACE, PERL_WORD};
 
+const NEEDS_UNICODE: &str =
+    "non-ASCII characters and `\\p{..}` in a class need Unicode mode (RegexOptions::unicode)";
+
 /// Unsupported AST form.
 #[derive(Debug)]
-pub struct TranslateError;
+pub struct TranslateError(pub &'static str);
 
 #[derive(Clone, Copy, Debug)]
 pub struct TranslatorBuilder {
@@ -62,7 +65,7 @@ impl Translator {
             Ast::Literal(l) => Ok(self.literal(l)),
             Ast::ClassBracketed(c) => self.bracketed(c),
             Ast::ClassUnicode(c) => Ok(Hir::class(Class::Unicode(self.unicode_prop(c)?))),
-            _ => Err(TranslateError),
+            _ => Err(TranslateError("unsupported character class form")),
         }
     }
 
@@ -163,7 +166,7 @@ impl Translator {
                 }
                 cls
             }
-            ClassSetItem::Unicode(_) => return Err(TranslateError),
+            ClassSetItem::Unicode(_) => return Err(TranslateError(NEEDS_UNICODE)),
             ClassSetItem::Bracketed(b) => {
                 let inner = self.bytes_set(set_item(&b.kind)?)?;
                 self.fold_negate_bytes(inner, b.negated)
@@ -182,7 +185,7 @@ impl Translator {
         match self.scalar(l) {
             Scalar::Byte(b) => Ok(b),
             Scalar::Char(c) if c.is_ascii() => Ok(c as u8),
-            Scalar::Char(_) => Err(TranslateError),
+            Scalar::Char(_) => Err(TranslateError(NEEDS_UNICODE)),
         }
     }
 
@@ -213,10 +216,13 @@ impl Translator {
         let hir = builder
             .build()
             .translate("", &Ast::class_unicode(c.clone()))
-            .map_err(|_| TranslateError)?;
+            .map_err(|e| match e.kind() {
+                regex_syntax::hir::ErrorKind::UnicodeNotAllowed => TranslateError(NEEDS_UNICODE),
+                _ => TranslateError("unknown Unicode class or property"),
+            })?;
         match hir.kind() {
             HirKind::Class(Class::Unicode(cls)) => Ok(cls.clone()),
-            _ => Err(TranslateError),
+            _ => Err(TranslateError("unknown Unicode class or property")),
         }
     }
 }
@@ -224,7 +230,9 @@ impl Translator {
 fn set_item(set: &ClassSet) -> Result<&ClassSetItem, TranslateError> {
     match set {
         ClassSet::Item(item) => Ok(item),
-        ClassSet::BinaryOp(_) => Err(TranslateError),
+        ClassSet::BinaryOp(_) => Err(TranslateError(
+            "`&&`, `--`, `~~` in a character class are not supported; use `&`, `|`, `~(...)`",
+        )),
     }
 }
 

@@ -169,7 +169,7 @@ fn teddy_upper_lower_class() {
 }
 
 #[test]
-fn teddy_alternation_three_way() {
+fn teddy_union_three_way() {
     assert_simd_eq("cat|dog|fox", b"the cat sat on the dog and the fox ran");
 }
 
@@ -528,7 +528,7 @@ fn multiline_simd() {
 }
 
 #[test]
-fn deep_alternation() {
+fn deep_union() {
     assert_simd_eq(
         "accommodating|acknowledging|comprehensive|corresponding|disappointing",
         b"a]comprehensive/disappointing;acknowledging",
@@ -536,12 +536,12 @@ fn deep_alternation() {
 }
 
 #[test]
-fn alternation_factored_prefix() {
+fn union_factored_prefix() {
     assert_simd_eq("bar|baz", b"bar baz bar");
 }
 
 #[test]
-fn alternation_with_suffix() {
+fn union_with_suffix() {
     assert_simd_eq(r"(cat|dog)\d+", b"cat123 dog45 cat bird99");
 }
 

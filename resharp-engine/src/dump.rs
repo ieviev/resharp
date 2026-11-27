@@ -353,7 +353,7 @@ impl Regex {
                 set: None,
                 capture_root: NodeId::MISSING,
                 skeleton: None,
-                capture_dfa: crate::pparse::PosixParser::new(0),
+                capture_dfa: crate::pparse::CaptureParser::new(0),
             }),
             prefix: dump.prefix,
             fixed_length: dump.fixed_length,

@@ -54,7 +54,7 @@ pub(crate) mod ldfa;
 #[cfg_attr(not(feature = "experimental_capture_groups"), allow(dead_code))]
 pub(crate) mod pparse;
 #[cfg_attr(not(feature = "experimental_capture_groups"), allow(dead_code))]
-pub(crate) mod tagwalk;
+pub(crate) mod tagder;
 pub(crate) mod linear;
 pub(crate) mod minterms;
 pub(crate) mod fwd;
@@ -139,6 +139,10 @@ pub enum Error {
     PatternTooLarge,
     /// serialization or deserialization failure.
     Serialize(String),
+    /// capture tracking needed more tags, guards, states or runs than the engine supports.
+    CaptureTooComplex(&'static str),
+    /// the pattern is unsupported with multiline `^`/`$` but compiles with `multiline(false)`.
+    UnsupportedInMultiline,
     /// internal invariant violated; indicates a bug in the engine.
     InternalError(&'static str),
     /// the `RegexSet` member at this index is not usable inside a set.
@@ -151,17 +155,25 @@ impl std::fmt::Display for Error {
         match self {
             Error::Parse(e) => write!(f, "parse error: {}", e),
             Error::Algebra(e) => write!(f, "{}", e),
-            Error::CapacityExceeded => write!(f, "DFA state capacity exceeded"),
+            Error::CapacityExceeded => write!(f, "DFA state capacity exceeded; raise RegexOptions::max_dfa_capacity"),
             Error::CapacityTooLarge(n) => write!(
                 f,
-                "max_dfa_capacity {n} exceeds the supported maximum {MAX_STATES}; enable the `wide_state` feature to raise it"
+                "max_dfa_capacity {n} exceeds the maximum {MAX_STATES} (feature `wide_state` raises it)"
             ),
             Error::NodeCapacityExceeded(max) => write!(
                 f,
-                "pattern too complex: more than {max} nodes; raise RegexOptions::max_node_capacity to allow it"
+                "pattern exceeds {max} nodes; raise RegexOptions::max_node_capacity"
             ),
-            Error::PatternTooLarge => write!(f, "pattern too large"),
+            Error::PatternTooLarge => write!(f, "pattern too large: the parsed pattern has too many nodes"),
             Error::Serialize(ref s) => write!(f, "serialization error: {}", s),
+            Error::CaptureTooComplex(what) => write!(
+                f,
+                "captures too complex: {what}; simplify the pattern or remove some groups"
+            ),
+            Error::UnsupportedInMultiline => write!(
+                f,
+                "`^`/`$` are not supported in this position in multiline mode; use RegexOptions::multiline(false) or `(?-m)`"
+            ),
             Error::InternalError(msg) => write!(f, "internal error: {}", msg),
             #[cfg(feature = "regex_set")]
             Error::SetMember(i, msg) => write!(f, "set member {}: {}", i, msg),
@@ -179,6 +191,8 @@ impl std::error::Error for Error {
             Error::NodeCapacityExceeded(_) => None,
             Error::PatternTooLarge => None,
             Error::Serialize(_) => None,
+            Error::CaptureTooComplex(_) => None,
+            Error::UnsupportedInMultiline => None,
             Error::InternalError(_) => None,
             #[cfg(feature = "regex_set")]
             Error::SetMember(..) => None,
@@ -239,6 +253,7 @@ pub enum HardeningMode {
 ///     .case_insensitive(true)
 ///     .dot_matches_new_line(true);
 /// ```
+#[derive(Clone)]
 pub struct RegexOptions {
     /// max cached DFA states (default: 65,535; 1,048,576 with `wide_state`). Larger values return `Error::CapacityTooLarge`.
     pub max_dfa_capacity: usize,
@@ -373,21 +388,77 @@ pub struct Match {
     pub end: usize,
 }
 
-/// Capture group spans of one match, produced by [`Regex::captures_all`].
+/// Capture group spans of one match, borrowed from [`CapturesAll`].
 /// Index 0 is the whole match, then one slot per capturing group in source
 /// order. A slot is `None` when that group did not participate in the match.
 #[cfg(feature = "experimental_capture_groups")]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Captures<'r> {
     names: &'r [Option<String>],
-    spans: Vec<Option<(usize, usize)>>,
+    spans: &'r [Option<(usize, usize)>],
 }
+
+/// Capture groups of every match of [`Regex::captures_all`], in match order, in one flat buffer.
+#[cfg(feature = "experimental_capture_groups")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CapturesAll<'r> {
+    names: &'r [Option<String>],
+    slots: Vec<Option<(usize, usize)>>,
+}
+
+#[cfg(feature = "experimental_capture_groups")]
+impl<'r> CapturesAll<'r> {
+    /// Number of matches.
+    pub fn len(&self) -> usize {
+        self.slots.len() / self.names.len()
+    }
+
+    /// True when there are no matches.
+    pub fn is_empty(&self) -> bool {
+        self.slots.is_empty()
+    }
+
+    /// Captures of match `i`.
+    pub fn get(&self, i: usize) -> Option<Captures<'_>> {
+        let stride = self.names.len();
+        let spans = self.slots.get(i * stride..(i + 1) * stride)?;
+        Some(Captures { names: self.names, spans })
+    }
+
+    /// Captures of every match, in order.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = Captures<'_>> {
+        self.slots
+            .chunks_exact(self.names.len())
+            .map(|spans| Captures { names: self.names, spans })
+    }
+
+}
+
+#[cfg(feature = "experimental_capture_groups")]
+impl std::fmt::Debug for Captures<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Captures")
+            .field("names", &self.names)
+            .field("spans", &self.spans())
+            .finish()
+    }
+}
+
+#[cfg(feature = "experimental_capture_groups")]
+impl PartialEq for Captures<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.names == other.names && self.spans() == other.spans()
+    }
+}
+
+#[cfg(feature = "experimental_capture_groups")]
+impl Eq for Captures<'_> {}
 
 #[cfg(feature = "experimental_capture_groups")]
 impl Captures<'_> {
     /// Span of group `i`, where 0 is the whole match.
     pub fn get(&self, i: usize) -> Option<Match> {
-        self.spans
+        self.spans()
             .get(i)
             .copied()
             .flatten()
@@ -432,7 +503,7 @@ pub(crate) struct RegexInner {
     #[cfg_attr(not(feature = "experimental_capture_groups"), allow(dead_code))]
     pub(crate) capture_root: NodeId,
     #[cfg_attr(not(feature = "experimental_capture_groups"), allow(dead_code))]
-    pub(crate) capture_dfa: pparse::PosixParser,
+    pub(crate) capture_dfa: pparse::CaptureParser,
     #[cfg_attr(not(feature = "experimental_capture_groups"), allow(dead_code))]
     pub(crate) skeleton: Option<resharp_parser::Skeleton>,
 }
@@ -494,6 +565,8 @@ pub struct Regex {
     pub(crate) fwd_lb_stripped: bool,
     #[allow(dead_code)]
     pub(crate) rev_end_anchored: bool,
+    #[cfg_attr(not(feature = "experimental_capture_groups"), allow(dead_code))]
+    pub(crate) full_anchored: bool,
     /// rev = _*, skip rev pass entirely
     pub(crate) initial_nullability: Nullability,
     #[allow(dead_code)]
@@ -1380,6 +1453,19 @@ impl Regex {
     /// assert!(re.is_match(b"HELLO").unwrap());
     /// ```
     pub fn with_options(pattern: &str, opts: RegexOptions) -> Result<Regex, Error> {
+        let relaxed = opts.multiline.then(|| RegexOptions { multiline: false, ..opts.clone() });
+        match Self::compile(pattern, opts) {
+            Err(Error::Algebra(resharp_algebra::ResharpError::UnsupportedPattern)) => {
+                match relaxed.map(|o| Self::compile(pattern, o)) {
+                    Some(Ok(_)) => Err(Error::UnsupportedInMultiline),
+                    _ => Err(Error::Algebra(resharp_algebra::ResharpError::UnsupportedPattern)),
+                }
+            }
+            r => r,
+        }
+    }
+
+    fn compile(pattern: &str, opts: RegexOptions) -> Result<Regex, Error> {
         let mut b = RegexBuilder::new();
         b.lookahead_context_max = opts.lookahead_context_max;
         let pflags = pattern_flags(&opts);
@@ -1714,7 +1800,7 @@ impl Regex {
                 let rev_b_node = b.reverse(b_node)?;
                 let rev_b_node = b.normalize_rev(rev_b_node, 0)?;
                 let rev_window = b.get_min_max_length(rev_b_node).0;
-                window = fwd_window.max(rev_window);
+                window = if b_max == 0 { 0 } else { fwd_window.max(rev_window) };
                 conv_b = Some(ldfa::LDFA::new_fwd(&mut b, b_node, max_cap)?);
                 conv_prefix = true;
             }
@@ -1779,7 +1865,7 @@ impl Regex {
                 #[cfg(feature = "convergence_prefix")]
                 conv_b,
                 capture_root: node_fwd_simpl,
-                capture_dfa: pparse::PosixParser::new(max_cap),
+                capture_dfa: pparse::CaptureParser::new(max_cap),
                 skeleton,
             }),
             find_all,
@@ -1794,6 +1880,7 @@ impl Regex {
             is_empty_lang,
             fwd_begin_anchored,
             rev_end_anchored,
+            full_anchored: fwd_begin_anchored && rev_end_anchored && !has_look,
             initial_nullability,
             fwd_end_nullable,
             rev_end_nullable,
@@ -1922,6 +2009,15 @@ impl Regex {
         }
         out += "}\n";
         Ok(out)
+    }
+
+    #[cfg(feature = "diag")]
+    #[allow(missing_docs)]
+    pub fn rev_prefix_skip_is_live(&self) -> bool {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let rev = inner.rev_ts.as_ref().expect(REV_TS_NOT_BUILT);
+        rev.pruned as u32 > ldfa::DFA_DEAD as u32
+            && rev.skip_ids.get(rev.pruned as usize).copied().unwrap_or(0) != 0
     }
 
     #[cfg(feature = "diag")]
@@ -2058,8 +2154,6 @@ impl Regex {
         (fwd, rev)
     }
 
-    // sole verdict for empty input: a zero-width match at 0 iff the empty
-    // string is in the language.
     pub(crate) fn empty_input_match(&self) -> Option<Match> {
         (self.empty_nullable && !self.is_empty_lang).then_some(Match { start: 0, end: 0 })
     }
@@ -2114,27 +2208,58 @@ impl Regex {
     ///
     /// ```
     /// let re = resharp::Regex::new(r"(?<user>[a-z]+)@(?<host>[a-z.]+)").unwrap();
-    /// let caps = re.captures_all(b"joe@ex.com").unwrap();
-    /// assert_eq!(caps[0].get(0), Some(resharp::Match { start: 0, end: 10 }));
-    /// assert_eq!(caps[0].name("host"), Some(resharp::Match { start: 4, end: 10 }));
+    /// let all = re.captures_all(b"joe@ex.com").unwrap();
+    /// let caps = all.get(0).unwrap();
+    /// assert_eq!(caps.get(0), Some(resharp::Match { start: 0, end: 10 }));
+    /// assert_eq!(caps.name("host"), Some(resharp::Match { start: 4, end: 10 }));
     /// ```
     #[cfg(feature = "experimental_capture_groups")]
-    pub fn captures_all(&self, input: &[u8]) -> Result<Vec<Captures<'_>>, Error> {
+    pub fn captures_all(&self, input: &[u8]) -> Result<CapturesAll<'_>, Error> {
+        if let Some(slots) = self.captures_full_span(input)? {
+            return Ok(CapturesAll { names: &self.group_names, slots });
+        }
         let matches = self.find_all(input)?;
+        self.captures_of(input, &matches)
+    }
+
+    #[cfg(feature = "experimental_capture_groups")]
+    fn captures_of(&self, input: &[u8], matches: &[Match]) -> Result<CapturesAll<'_>, Error> {
         let inner = &mut *self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.capture_dfa.begin_input(input);
-        matches
-            .into_iter()
-            .map(|m| {
-                let mut spans = Vec::with_capacity(self.group_names.len());
-                spans.push(Some((m.start, m.end)));
-                self.captures_into(inner, input, m.start, m.end, &mut spans)?;
-                if spans.len() != self.group_names.len() {
-                    return Err(Error::InternalError("capture slot count does not match group count"));
-                }
-                Ok(Captures { names: &self.group_names, spans })
-            })
-            .collect()
+        let stride = self.group_names.len();
+        let mut slots = Vec::with_capacity(matches.len() * stride);
+        for m in matches {
+            let base = slots.len();
+            slots.push(Some((m.start, m.end)));
+            self.captures_into(inner, input, m.start, m.end, &mut slots)?;
+            if slots.len() - base != stride {
+                return Err(Error::InternalError("capture slot count does not match group count"));
+            }
+        }
+        Ok(CapturesAll { names: &self.group_names, slots })
+    }
+
+    #[cfg(feature = "experimental_capture_groups")]
+    fn captures_full_span(&self, input: &[u8]) -> Result<Option<Vec<Option<(usize, usize)>>>, Error> {
+        if !self.full_anchored
+            || input.is_empty()
+            || !matches!(self.captures_dispatch, captures::CaptureDispatch::Dfa)
+        {
+            return Ok(None);
+        }
+        let inner = &mut *self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.capture_dfa.begin_input(input);
+        let mut slots = Vec::with_capacity(self.group_names.len());
+        slots.push(Some((0, input.len())));
+        let RegexInner { ref mut b, ref mut capture_dfa, ref skeleton, capture_root, .. } = *inner;
+        let ran = pparse::run_captures(b, capture_dfa, capture_root, skeleton.as_ref(), input, 0, input.len(), &mut slots)?;
+        if !ran {
+            return Ok(None);
+        }
+        if slots.len() != self.group_names.len() {
+            return Err(Error::InternalError("capture slot count does not match group count"));
+        }
+        Ok(Some(slots))
     }
 
     #[cfg(feature = "experimental_capture_groups")]

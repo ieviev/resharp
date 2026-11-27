@@ -35,13 +35,13 @@ pub enum ResharpError {
 impl std::fmt::Display for ResharpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ResharpError::AnchorLimit => write!(f, "anchor limit exceeded"),
+            ResharpError::AnchorLimit => write!(f, "lookaround context too large (anchor limit exceeded)"),
             ResharpError::StateSpaceExplosion => {
-                write!(f, "too many states, likely infinite state space")
+                write!(f, "pattern needs too many DFA states (state space explosion)")
             }
             ResharpError::UnsupportedPattern => write!(
                 f,
-                "unsupported pattern: eg. lookaround, `\\b`/`^`/`$` inside a complement `~(...)` or a star `*`"
+                "unsupported pattern: lookaround, `\\b`, `^`/`$` or capture in an unsupported position (e.g. inside `~(...)` or `*`)"
             ),
         }
     }
@@ -956,11 +956,7 @@ impl RegexBuilder {
         }
     }
 
-    fn union_terms(
-        &mut self,
-        terms: Vec<TRegexId>,
-        beta: TSetId,
-    ) -> TRegexId {
+    fn union_terms(&mut self, terms: Vec<TRegexId>, beta: TSetId) -> TRegexId {
         let mut terms: Vec<TRegexId> = terms
             .into_iter()
             .map(|mut t| {
@@ -1491,7 +1487,9 @@ impl RegexBuilder {
                 let right_condition_met = (left.is_lookahead(self) || left.is_lookbehind(self))
                     || self.get_min_max_length(left).0 == 0
                     || self.is_begin_only_shape(right);
-                if left_anchored || (right_condition_met && self.is_begin_anchored_memo(right, memo)) {
+                if left_anchored
+                    || (right_condition_met && self.is_begin_anchored_memo(right, memo))
+                {
                     true
                 } else {
                     left.is_star(self)
@@ -1517,7 +1515,8 @@ impl RegexBuilder {
             }
             Kind::Lookbehind => {
                 let inner = self.get_lookbehind_inner(node_id);
-                if self.get_min_max_length(inner).1 == 0 && self.is_begin_anchored_memo(inner, memo) {
+                if self.get_min_max_length(inner).1 == 0 && self.is_begin_anchored_memo(inner, memo)
+                {
                     true
                 } else {
                     let prev = self.get_lookbehind_prev(node_id);
@@ -1529,7 +1528,6 @@ impl RegexBuilder {
         memo.insert(node_id, out);
         out
     }
-
 
     pub fn ends_with_ts_any_branch(&self, node_id: NodeId) -> bool {
         if node_id == NodeId::TS {
@@ -1653,7 +1651,11 @@ impl RegexBuilder {
         }
     }
 
-    fn block_edges(&mut self, edges: &[(usize, TSetId)], block_of: &[usize]) -> Vec<(usize, TSetId)> {
+    fn block_edges(
+        &mut self,
+        edges: &[(usize, TSetId)],
+        block_of: &[usize],
+    ) -> Vec<(usize, TSetId)> {
         let mut by_block: FxHashMap<usize, TSetId> = FxHashMap::default();
         for &(t, set) in edges {
             let merged = match by_block.get(&block_of[t]) {
@@ -1698,7 +1700,11 @@ impl RegexBuilder {
         out.into_iter().collect()
     }
 
-    pub fn minimize_dfa(&mut self, initial: NodeId, max_states: usize) -> Result<MinDfa, ResharpError> {
+    pub fn minimize_dfa(
+        &mut self,
+        initial: NodeId,
+        max_states: usize,
+    ) -> Result<MinDfa, ResharpError> {
         if initial.contains_lookaround(self) || initial.contains_tags(self) {
             return Err(ResharpError::UnsupportedPattern);
         }
@@ -1726,7 +1732,11 @@ impl RegexBuilder {
         while i < nodes.len() {
             let (node, at_begin) = nodes[i];
             let mut row = Vec::new();
-            let mask = if at_begin { Nullability::BEGIN } else { Nullability::CENTER };
+            let mask = if at_begin {
+                Nullability::BEGIN
+            } else {
+                Nullability::CENTER
+            };
             let der = self.der(node, mask)?;
             for (next, set) in self.der_edges(der) {
                 let id = match index.get(&(next, false)) {
@@ -1779,10 +1789,18 @@ impl RegexBuilder {
             let (node, at_begin) = nodes[s];
             let bits = sig(self, node, at_begin);
             let es = self.block_edges(&edges[s], &block_of);
-            states.push(MinState { repr: node, accepting: bits & 1 != 0, accepting_at_end: bits & 2 != 0, edges: es });
+            states.push(MinState {
+                repr: node,
+                accepting: bits & 1 != 0,
+                accepting_at_end: bits & 2 != 0,
+                edges: es,
+            });
         }
         assert_eq!(states.len(), count);
-        Ok(MinDfa { reachable: n, states })
+        Ok(MinDfa {
+            reachable: n,
+            states,
+        })
     }
 
     fn star_then_body(&self, node_id: NodeId) -> Option<(NodeId, NodeId)> {
@@ -1976,7 +1994,12 @@ impl RegexBuilder {
                     let right = node_id.right(self).missing_to_eps();
                     let rder = self.der(right, mask).clone();
                     #[cfg(feature = "debug")]
-                    eprintln!("[der Lookahead already-nullable] node={} right={} rder={:?}", self.pp(node_id), self.pp(right), rder);
+                    eprintln!(
+                        "[der Lookahead already-nullable] node={} right={} rder={:?}",
+                        self.pp(node_id),
+                        self.pp(right),
+                        rder
+                    );
                     return rder;
                 }
 
@@ -2027,7 +2050,11 @@ impl RegexBuilder {
                         };
                         nulls_rels = self.mb.nb.or_id(nulls_rels, single);
                     }
-                    debug_assert_ne!(nulls_rels, NullsId::EMPTY, "la_tail is_nullable but no nulls entries matched mask");
+                    debug_assert_ne!(
+                        nulls_rels,
+                        NullsId::EMPTY,
+                        "la_tail is_nullable but no nulls entries matched mask"
+                    );
                     let nulls_rels = if cur_rels.0 == u32::MAX {
                         nulls_rels
                     } else {
@@ -2035,11 +2062,12 @@ impl RegexBuilder {
                     };
                     let lo = self.mb.nb.min_rel(nulls_rels);
                     let hi = self.mb.nb.max_rel(nulls_rels);
-                    let concated_look = if lo == hi && self.mb.nb.contains_rel_unconditionally(nulls_rels, hi) {
-                        self.mk_lookahead_internal(la_body, NodeId::MISSING, hi)
-                    } else {
-                        self.mk_lookahead_nid(la_body, NodeId::MISSING, nulls_rels)
-                    };
+                    let concated_look =
+                        if lo == hi && self.mb.nb.contains_rel_unconditionally(nulls_rels, hi) {
+                            self.mk_lookahead_internal(la_body, NodeId::MISSING, hi)
+                        } else {
+                            self.mk_lookahead_nid(la_body, NodeId::MISSING, nulls_rels)
+                        };
                     let non_nulled = self.mk_non_nullable_safe(la_tail, mask);
                     let new_look = self.mk_lookahead_internal(la_body, non_nulled, rel);
                     let new_union = self.mk_union(concated_look, new_look);
@@ -2053,7 +2081,11 @@ impl RegexBuilder {
                     && self.is_always_nullable(self.get_lookahead_inner(la_tail))
                 {
                     let r = self.get_lookahead_rel(la_tail);
-                    if r != 0 && r != u32::MAX { Some(r) } else { None }
+                    if r != 0 && r != u32::MAX {
+                        Some(r)
+                    } else {
+                        None
+                    }
                 } else {
                     None
                 };
@@ -2187,7 +2219,6 @@ impl RegexBuilder {
             }
         };
 
-
         self.cache_der(node_id, result, mask);
         Ok(result)
     }
@@ -2300,11 +2331,12 @@ impl RegexBuilder {
                 let left_nullability = inst.left.nullability(self);
                 let nulls_left = self.get_nulls_id(inst.left);
                 let nulls_right_raw = self.get_nulls_id(inst.right);
-                let nulls_right = if nulls_left != NullsId::EMPTY && self.mb.nb.min_rel(nulls_left) == 0 {
-                    nulls_right_raw
-                } else {
-                    NullsId::EMPTY
-                };
+                let nulls_right =
+                    if nulls_left != NullsId::EMPTY && self.mb.nb.min_rel(nulls_left) == 0 {
+                        nulls_right_raw
+                    } else {
+                        NullsId::EMPTY
+                    };
                 let mut nulls = self.mb.nb.or_id(nulls_left, nulls_right);
                 let mask = right_nullability.and(left_nullability);
                 nulls = self.mb.nb.and_mask(nulls, mask);
@@ -2339,9 +2371,19 @@ impl RegexBuilder {
                     "[dbgLB] inner={} inner_null={:?} inner_nulls={:?} prev={} prev_null={:?}",
                     self.pp(inst.left),
                     left_nullability,
-                    self.mb.nb.nulls_entry_states(self.get_nulls_id(inst.left).0),
-                    if inst.right.is_missing() { "MISSING".to_string() } else { self.pp(inst.right) },
-                    if inst.right.is_missing() { Nullability::NEVER } else { self.nullability(inst.right) },
+                    self.mb
+                        .nb
+                        .nulls_entry_states(self.get_nulls_id(inst.left).0),
+                    if inst.right.is_missing() {
+                        "MISSING".to_string()
+                    } else {
+                        self.pp(inst.right)
+                    },
+                    if inst.right.is_missing() {
+                        Nullability::NEVER
+                    } else {
+                        self.nullability(inst.right)
+                    },
                 );
                 let nulls = if inst.right.is_missing() {
                     self.get_nulls_id(inst.left)
@@ -2368,18 +2410,20 @@ impl RegexBuilder {
                 let nulls = if inst.extra == u32::MAX {
                     let body_nulls = self.get_nulls_id(inst.left);
                     let tail_nulls_raw = self.get_nulls_id(inst.right);
-                    let tail_nulls = if body_nulls != NullsId::EMPTY && self.mb.nb.min_rel(body_nulls) == 0 {
-                        tail_nulls_raw
-                    } else {
-                        NullsId::EMPTY
-                    };
+                    let tail_nulls =
+                        if body_nulls != NullsId::EMPTY && self.mb.nb.min_rel(body_nulls) == 0 {
+                            tail_nulls_raw
+                        } else {
+                            NullsId::EMPTY
+                        };
                     let combined = if inst.right.is_missing() {
                         self.mb.nb.or_id(body_nulls, tail_nulls)
                     } else {
                         tail_nulls
                     };
                     let null_flag = left_nullability.and(
-                        self.get_meta_flags(inst.right.missing_to_eps()).nullability(),
+                        self.get_meta_flags(inst.right.missing_to_eps())
+                            .nullability(),
                     );
                     self.mb.nb.and_mask(combined, null_flag)
                 } else {
@@ -2720,8 +2764,7 @@ impl RegexBuilder {
         };
         end.is_lookahead(self)
             && end.right(self).is_missing()
-            && (self.get_lookahead_rel(end) == 0
-                || !self.is_always_nullable(end.left(self)))
+            && (self.get_lookahead_rel(end) == 0 || !self.is_always_nullable(end.left(self)))
     }
 
     fn has_nullable_tail_la(&mut self, node: NodeId) -> bool {
@@ -2874,7 +2917,9 @@ impl RegexBuilder {
 
     fn nulls_subsumed_by_ts(&mut self, node_id: NodeId) -> bool {
         let id = self.get_nulls_id(node_id);
-        id == NullsId::EMPTY || id == NullsId::ALWAYS0 || self.mb.nb.or_id(id, NullsId::ALWAYS0) == NullsId::ALWAYS0
+        id == NullsId::EMPTY
+            || id == NullsId::ALWAYS0
+            || self.mb.nb.or_id(id, NullsId::ALWAYS0) == NullsId::ALWAYS0
     }
 
     pub fn nulls_as_vecs(&mut self) -> Vec<Vec<NullState>> {
@@ -3438,7 +3483,6 @@ impl RegexBuilder {
     }
 
     pub fn prefix_ts(&mut self, node_id: NodeId) -> NodeId {
-        
         if node_id.is_concat(self) && node_id.left(self) == NodeId::BEGIN {
             node_id
         } else {
@@ -3686,7 +3730,6 @@ impl RegexBuilder {
         Ok(self.mk_union(l, r))
     }
 
-
     pub(crate) fn mk_pred(&mut self, pred: TSetId) -> NodeId {
         let node = NodeKey {
             kind: Kind::Pred,
@@ -3861,7 +3904,6 @@ impl RegexBuilder {
         None
     }
 
-    /// Drop the `\z` alternative from `Union(\z, X)` (possibly with tail). `\z` is always on the left.
     fn strip_end_from_la_head(&mut self, node: NodeId) -> NodeId {
         let (head, rest) = if node.is_concat(self) {
             (node.left(self), node.right(self))
@@ -3991,10 +4033,9 @@ impl RegexBuilder {
             if tail == self.mk_opt(head) {
                 return Some(head);
             }
-            if tail == NodeId::BEGIN
-                && self.get_min_max_length(head) == (0, 0) {
-                    return Some(self.mk_concat(NodeId::BEGIN, head));
-                }
+            if tail == NodeId::BEGIN && self.get_min_max_length(head) == (0, 0) {
+                return Some(self.mk_concat(NodeId::BEGIN, head));
+            }
             let la_tail = self.get_lookahead_tail(head);
             let new_la_tail = self.mk_concat(la_tail.missing_to_eps(), tail);
             let la_body = self.get_lookahead_inner(head);
@@ -4007,9 +4048,10 @@ impl RegexBuilder {
             if la_body == NodeId::BOT {
                 return Some(NodeId::BOT);
             }
-            if let (Some(p_l), Some(p_b)) =
-                (self.first_pred_set(la_body), self.first_pred_set(new_la_tail))
-            {
+            if let (Some(p_l), Some(p_b)) = (
+                self.first_pred_set(la_body),
+                self.first_pred_set(new_la_tail),
+            ) {
                 if self.solver().and_id(p_l, p_b) == TSetId::EMPTY {
                     return Some(NodeId::BOT);
                 }
@@ -4050,8 +4092,8 @@ impl RegexBuilder {
                 let head_rel = self.get_lookahead_rel(head);
                 let tail_zero_width = self.get_min_max_length(new_la_tail) == (0, 0)
                     && self.nullability(new_la_tail) == Nullability::ALWAYS;
-                let keep_rels = head_rel != u32::MAX
-                    && (self.is_always_nullable(la_body) || tail_zero_width);
+                let keep_rels =
+                    head_rel != u32::MAX && (self.is_always_nullable(la_body) || tail_zero_width);
                 let la_new = if keep_rels {
                     let rels = NullsId(self.get_extra(head));
                     self.mk_lookahead_nid(la_body, new_la_tail, rels)
@@ -4119,7 +4161,13 @@ impl RegexBuilder {
     }
 
     fn attempt_rw_union_2(&mut self, left: NodeId, right: NodeId) -> Option<NodeId> {
-        self.attempt_rw_2_guarded(Kind::Union, "|", left, right, Self::attempt_rw_union_2_inner)
+        self.attempt_rw_2_guarded(
+            Kind::Union,
+            "|",
+            left,
+            right,
+            Self::attempt_rw_union_2_inner,
+        )
     }
 
     fn attempt_rw_union_2_inner(&mut self, left: NodeId, right: NodeId) -> Option<NodeId> {
@@ -4216,11 +4264,17 @@ impl RegexBuilder {
                         if l == r {
                             break l;
                         }
-                        let key = NodeKey { kind: Union, left: l, right: r, extra: u32::MAX };
+                        let key = NodeKey {
+                            kind: Union,
+                            left: l,
+                            right: r,
+                            extra: u32::MAX,
+                        };
                         if let Some(&cached) = self.key_is_created(&key) {
                             break cached;
                         }
-                        if !l.is_kind(self, Concat) || !r.is_kind(self, Concat)
+                        if !l.is_kind(self, Concat)
+                            || !r.is_kind(self, Concat)
                             || l.left(self) != r.left(self)
                         {
                             break self.mk_union(l, r);
@@ -4388,7 +4442,13 @@ impl RegexBuilder {
     }
 
     fn attempt_rw_inter_2(&mut self, left: NodeId, right: NodeId) -> Option<NodeId> {
-        self.attempt_rw_2_guarded(Kind::Inter, "&", left, right, Self::attempt_rw_inter_2_inner)
+        self.attempt_rw_2_guarded(
+            Kind::Inter,
+            "&",
+            left,
+            right,
+            Self::attempt_rw_inter_2_inner,
+        )
     }
 
     fn attempt_rw_2_guarded(
@@ -4513,12 +4573,14 @@ impl RegexBuilder {
             }
         }
 
-        if left.is_concat(self) && right.is_concat(self)
+        if left.is_concat(self)
+            && right.is_concat(self)
             && left.left(self) == right.left(self)
-                && left.left(self).is_pred(self) {
-                    let new_right = self.mk_inter(left.right(self), right.right(self));
-                    return Some(self.mk_concat(left.left(self), new_right));
-                }
+            && left.left(self).is_pred(self)
+        {
+            let new_right = self.mk_inter(left.right(self), right.right(self));
+            return Some(self.mk_concat(left.left(self), new_right));
+        }
 
         if let Some(rw) = self.factor_common_fixed_suffix(left, right) {
             return Some(rw);
@@ -4551,7 +4613,12 @@ impl RegexBuilder {
             let fresh_la = |b: &Self, v: NodeId| {
                 v.is_lookahead(b) && matches!(b.get_lookahead_rel(v), 0 | u32::MAX)
             };
-            if !other.contains_lookahead(self) && u.is_union(self) && u.any_union_component(self, |v| fresh_la(self, v) || (v.is_concat(self) && fresh_la(self, v.left(self)))) {
+            if !other.contains_lookahead(self)
+                && u.is_union(self)
+                && u.any_union_component(self, |v| {
+                    fresh_la(self, v) || (v.is_concat(self) && fresh_la(self, v.left(self)))
+                })
+            {
                 let mut acc = NodeId::BOT;
                 u.iter_union(self, &mut |b, v| {
                     let inter = b.mk_inter(v, other);
@@ -4648,12 +4715,18 @@ impl RegexBuilder {
         }
 
         for (star, other) in [(left, right), (right, left)] {
-            if star.is_pred_star(self).is_some() && other.is_union(self) && other.contains_lookahead(self) {
+            if star.is_pred_star(self).is_some()
+                && other.is_union(self)
+                && other.contains_lookahead(self)
+            {
                 let l = self.mk_inter(star, other.left(self));
                 let r = self.mk_inter(star, other.right(self));
                 return Some(self.mk_union(l, r));
             }
-            if star.is_pred_star(self).is_some() && other.is_concat(self) && other.right(self).contains_lookahead(self) {
+            if star.is_pred_star(self).is_some()
+                && other.is_concat(self)
+                && other.right(self).contains_lookahead(self)
+            {
                 let ol = other.left(self);
                 let or = other.right(self);
                 let nl = self.mk_inter(star, ol);
@@ -4739,7 +4812,11 @@ impl RegexBuilder {
                 && right.left(self).is_lookbehind(self)
                 && !self.lookbehind_prev_missing(right.left(self));
             if l_is_clb_star || r_is_clb_star {
-                let (lb_side, star) = if l_is_clb_star { (left, right) } else { (right, left) };
+                let (lb_side, star) = if l_is_clb_star {
+                    (left, right)
+                } else {
+                    (right, left)
+                };
                 let lb = lb_side.left(self);
                 let tail = lb_side.right(self);
                 let prev = self.get_lookbehind_prev(lb);
@@ -4771,8 +4848,16 @@ impl RegexBuilder {
         {
             let l_has_la = self.has_trailing_la(left);
             let r_has_la = self.has_trailing_la(right);
-            let l_rel = if l_has_la { self.trailing_la_rel(left) } else { 0 };
-            let r_rel = if r_has_la { self.trailing_la_rel(right) } else { 0 };
+            let l_rel = if l_has_la {
+                self.trailing_la_rel(left)
+            } else {
+                0
+            };
+            let r_rel = if r_has_la {
+                self.trailing_la_rel(right)
+            } else {
+                0
+            };
             let rel_ok = if l_has_la && r_has_la {
                 l_rel == r_rel
             } else {
@@ -5002,8 +5087,13 @@ impl RegexBuilder {
                 break self.init_as(key, updated);
             }
 
-
-            if head.is_union(self) && head.contains_lookahead(self) && (tail.is_lookahead(self) || (tail.is_union(self) && self.union_has_pending_tail_lookahead(head) && self.union_has_pending_tail_lookahead(tail))) {
+            if head.is_union(self)
+                && head.contains_lookahead(self)
+                && (tail.is_lookahead(self)
+                    || (tail.is_union(self)
+                        && self.union_has_pending_tail_lookahead(head)
+                        && self.union_has_pending_tail_lookahead(tail)))
+            {
                 let (hl, hr) = (head.left(self), head.right(self));
                 let l = self.mk_concat(hl, tail);
                 let r = self.mk_concat(hr, tail);
@@ -5017,7 +5107,7 @@ impl RegexBuilder {
                 && !self.contains_look(tail)
             {
                 let (hl, hr) = (head.left(self), head.right(self));
-                
+
                 if (hl.is_eps()
                     && hr.is_lookahead(self)
                     && self.get_lookahead_tail(hr).is_missing())
@@ -5035,7 +5125,8 @@ impl RegexBuilder {
 
             if head.is_union(self) && head.contains_lookahead(self) {
                 let (hl, hr) = (head.left(self), head.right(self));
-                let fresh = self.union_has_fresh_lookahead(hl) || self.union_has_fresh_lookahead(hr);
+                let fresh =
+                    self.union_has_fresh_lookahead(hl) || self.union_has_fresh_lookahead(hr);
                 if tail.is_begin() || (self.building_reverse_depth == 0 && fresh) {
                     let l = self.mk_concat(hl, tail);
                     let r = self.mk_concat(hr, tail);
@@ -5067,7 +5158,9 @@ impl RegexBuilder {
             if self.get_kind(head) == Kind::End
                 && !tail.contains_lookbehind(self)
                 && !self.is_nullable(tail, Nullability::END)
-                && !self.nullability_emptystring(tail).has(Nullability::EMPTYSTRING)
+                && !self
+                    .nullability_emptystring(tail)
+                    .has(Nullability::EMPTYSTRING)
             {
                 break NodeId::BOT;
             }
@@ -5076,7 +5169,9 @@ impl RegexBuilder {
                 && self.get_lookahead_tail(head).is_missing()
                 && self.get_kind(tail) == Kind::End
                 && !self.is_nullable(head, Nullability::END)
-                && !self.nullability_emptystring(head).has(Nullability::EMPTYSTRING)
+                && !self
+                    .nullability_emptystring(head)
+                    .has(Nullability::EMPTYSTRING)
             {
                 break NodeId::BOT;
             }
@@ -5102,7 +5197,11 @@ impl RegexBuilder {
                         .has(Nullability::EMPTYSTRING);
                     match (nullable_len_ge1, nullable_len0) {
                         (true, true) => {
-                            let result = if head_prev.is_missing() { tail } else { self.mk_concat(head_prev, tail) };
+                            let result = if head_prev.is_missing() {
+                                tail
+                            } else {
+                                self.mk_concat(head_prev, tail)
+                            };
                             break self.init_as(key, result);
                         }
                         (false, false) => break NodeId::BOT,
@@ -5122,12 +5221,20 @@ impl RegexBuilder {
                         (true, false) => {
                             let not_end = self.mk_compl(NodeId::END);
                             let restricted = self.mk_inter(tail, not_end);
-                            let result = if head_prev.is_missing() { restricted } else { self.mk_concat(head_prev, restricted) };
+                            let result = if head_prev.is_missing() {
+                                restricted
+                            } else {
+                                self.mk_concat(head_prev, restricted)
+                            };
                             break self.init_as(key, result);
                         }
                         (false, true) => {
                             let restricted = self.mk_inter(tail, NodeId::END);
-                            let result = if head_prev.is_missing() { restricted } else { self.mk_concat(head_prev, restricted) };
+                            let result = if head_prev.is_missing() {
+                                restricted
+                            } else {
+                                self.mk_concat(head_prev, restricted)
+                            };
                             break self.init_as(key, result);
                         }
                     }
@@ -5317,7 +5424,12 @@ impl RegexBuilder {
         self.mk_lookahead_internal_inner(la_body, la_tail, rel)
     }
 
-    fn mk_lookahead_internal_inner(&mut self, la_body: NodeId, la_tail: NodeId, rel: u32) -> NodeId {
+    fn mk_lookahead_internal_inner(
+        &mut self,
+        la_body: NodeId,
+        la_tail: NodeId,
+        rel: u32,
+    ) -> NodeId {
         if self.final_ts_depth > 0
             && la_tail == NodeId::TS
             && (rel == 0 || rel == u32::MAX)
@@ -5390,7 +5502,11 @@ impl RegexBuilder {
             if bodyright.is_concat(self) && bodyright.left(self) == NodeId::END {
                 let x = bodyright.right(self);
                 if self.is_always_nullable(x) {
-                    if la_tail.is_missing() && x.is_lookahead(self) && self.get_lookahead_tail(x).is_missing() && self.get_lookahead_rel(x) != u32::MAX {
+                    if la_tail.is_missing()
+                        && x.is_lookahead(self)
+                        && self.get_lookahead_tail(x).is_missing()
+                        && self.get_lookahead_rel(x) != u32::MAX
+                    {
                         return x;
                     }
                     return self.mk_lookahead_internal(x, la_tail, rel);
@@ -5460,7 +5576,13 @@ impl RegexBuilder {
         self.get_node_id(key)
     }
 
-    pub fn mk_lookahead_range(&mut self, la_body: NodeId, la_tail: NodeId, lo: u32, hi: u32) -> NodeId {
+    pub fn mk_lookahead_range(
+        &mut self,
+        la_body: NodeId,
+        la_tail: NodeId,
+        lo: u32,
+        hi: u32,
+    ) -> NodeId {
         if hi == u32::MAX {
             return self.mk_lookahead_internal(la_body, la_tail, u32::MAX);
         }
@@ -5567,7 +5689,8 @@ impl RegexBuilder {
         let body_ts = self.mk_concat(NodeId::TS, body);
         let compl = self.mk_compl(body_ts);
         let not_begins = self.mk_concat(NodeId::BEGIN, compl);
-        self.mk_lookbehind_internal(not_begins, NodeId::MISSING).unwrap()
+        self.mk_lookbehind_internal(not_begins, NodeId::MISSING)
+            .unwrap()
     }
 
     fn mk_union_no_rewrite(&mut self, left: NodeId, right: NodeId) -> NodeId {
@@ -5580,7 +5703,11 @@ impl RegexBuilder {
         if right == NodeId::BOT {
             return left;
         }
-        let (l, r) = if left < right { (left, right) } else { (right, left) };
+        let (l, r) = if left < right {
+            (left, right)
+        } else {
+            (right, left)
+        };
         let key = NodeKey {
             kind: Kind::Union,
             left: l,
@@ -5694,7 +5821,11 @@ impl RegexBuilder {
             return elem;
         }
         if !chain.is_union(self) {
-            let (a, b) = if elem < chain { (elem, chain) } else { (chain, elem) };
+            let (a, b) = if elem < chain {
+                (elem, chain)
+            } else {
+                (chain, elem)
+            };
             if let Some(rw) = self.attempt_rw_union_2(a, b) {
                 return rw;
             }
@@ -5815,7 +5946,11 @@ impl RegexBuilder {
         if body_id.is_pure_lookahead(self)
             || matches!(self.get_kind(body_id), Kind::Begin | Kind::End)
         {
-            return if lower >= 1 { body_id } else { self.mk_opt(body_id) };
+            return if lower >= 1 {
+                body_id
+            } else {
+                self.mk_opt(body_id)
+            };
         }
         let opt = self.mk_opt(body_id);
         let mut nodes1 = vec![];
@@ -5837,9 +5972,18 @@ impl RegexBuilder {
         }
         let v = match self.get_kind(node) {
             Kind::Tag => 1u128 << self.get_extra(node),
-            Kind::Union | Kind::Concat | Kind::Inter | Kind::Lookahead | Kind::Lookbehind | Kind::Ordered => {
+            Kind::Union
+            | Kind::Concat
+            | Kind::Inter
+            | Kind::Lookahead
+            | Kind::Lookbehind
+            | Kind::Ordered => {
                 let r = self.get_right(node);
-                let rv = if r == NodeId::MISSING { 0 } else { self.all_tag_bits(r, memo) };
+                let rv = if r == NodeId::MISSING {
+                    0
+                } else {
+                    self.all_tag_bits(r, memo)
+                };
                 self.all_tag_bits(self.get_left(node), memo) | rv
             }
             Kind::Star | Kind::Compl => self.all_tag_bits(self.get_left(node), memo),
@@ -5857,12 +6001,20 @@ impl RegexBuilder {
             Kind::Tag => 1u128 << self.get_extra(node),
             Kind::Concat | Kind::Inter | Kind::Lookahead | Kind::Lookbehind | Kind::Ordered => {
                 let r = self.get_right(node);
-                let rv = if r == NodeId::MISSING { 0 } else { self.mandatory_tag_bits(r, memo) };
+                let rv = if r == NodeId::MISSING {
+                    0
+                } else {
+                    self.mandatory_tag_bits(r, memo)
+                };
                 self.mandatory_tag_bits(self.get_left(node), memo) | rv
             }
             Kind::Union => {
                 let r = self.get_right(node);
-                let rv = if r == NodeId::MISSING { 0 } else { self.mandatory_tag_bits(r, memo) };
+                let rv = if r == NodeId::MISSING {
+                    0
+                } else {
+                    self.mandatory_tag_bits(r, memo)
+                };
                 self.mandatory_tag_bits(self.get_left(node), memo) & rv
             }
             Kind::Star | Kind::Compl => 0,
@@ -5872,25 +6024,42 @@ impl RegexBuilder {
         v
     }
 
+    pub fn has_declinable_tags(&self, node: NodeId) -> bool {
+        let mut memo = FxHashMap::default();
+        let all = self.all_tag_bits(node, &mut memo);
+        memo.clear();
+        all != self.mandatory_tag_bits(node, &mut memo)
+    }
+
     pub fn collect_zero_width_decline_bits(&mut self, root: NodeId) -> u128 {
         let mut bits_memo = FxHashMap::default();
         let mandatory = self.mandatory_tag_bits(root, &mut bits_memo);
         let mut visited = FxHashSet::default();
         let mut result = 0u128;
-        self.collect_zero_width_decline_bits_rec(root, mandatory, &mut visited, &mut bits_memo, &mut result);
+        self.collect_zero_width_decline_bits_rec(
+            root,
+            mandatory,
+            &mut visited,
+            &mut bits_memo,
+            &mut result,
+        );
         result
     }
 
-    fn collect_union_alts(&self, node: NodeId, out: &mut Vec<NodeId>) {
+    fn collect_union_arms(&self, node: NodeId, out: &mut Vec<NodeId>) {
         if self.get_kind(node) == Kind::Union {
-            self.collect_union_alts(self.get_left(node), out);
-            self.collect_union_alts(self.get_right(node), out);
+            self.collect_union_arms(self.get_left(node), out);
+            self.collect_union_arms(self.get_right(node), out);
         } else {
             out.push(node);
         }
     }
 
-    fn peel_zero_width_tag_prefix(&self, node: NodeId, bits_memo: &mut FxHashMap<NodeId, u128>) -> (u128, NodeId) {
+    fn peel_zero_width_tag_prefix(
+        &self,
+        node: NodeId,
+        bits_memo: &mut FxHashMap<NodeId, u128>,
+    ) -> (u128, NodeId) {
         match self.get_kind(node) {
             Kind::Tag => (self.all_tag_bits(node, bits_memo), NodeId::EPS),
             Kind::Concat => {
@@ -5928,7 +6097,11 @@ impl RegexBuilder {
                     (0, NodeId::EPS)
                 } else {
                     let (bits, rem) = self.peel_zero_width_tag_prefix(tail, bits_memo);
-                    if bits == 0 { (0, node) } else { (bits, rem) }
+                    if bits == 0 {
+                        (0, node)
+                    } else {
+                        (bits, rem)
+                    }
                 }
             }
             Kind::Lookbehind => {
@@ -5937,7 +6110,11 @@ impl RegexBuilder {
                     (0, NodeId::EPS)
                 } else {
                     let (bits, rem) = self.peel_zero_width_tag_prefix(prev, bits_memo);
-                    if bits == 0 { (0, node) } else { (bits, rem) }
+                    if bits == 0 {
+                        (0, node)
+                    } else {
+                        (bits, rem)
+                    }
                 }
             }
             _ => (0, node),
@@ -5956,25 +6133,36 @@ impl RegexBuilder {
             return;
         }
         if self.get_kind(node) == Kind::Union {
-            let mut alts = Vec::new();
-            self.collect_union_alts(node, &mut alts);
-            let peeled: Vec<(u128, NodeId)> =
-                alts.iter().map(|&a| self.peel_zero_width_tag_prefix(a, bits_memo)).collect();
-            for i in 0..alts.len() {
+            let mut arms = Vec::new();
+            self.collect_union_arms(node, &mut arms);
+            let peeled: Vec<(u128, NodeId)> = arms
+                .iter()
+                .map(|&a| self.peel_zero_width_tag_prefix(a, bits_memo))
+                .collect();
+            for i in 0..arms.len() {
                 let (bits, rem) = peeled[i];
                 if bits == 0 {
                     continue;
                 }
-                let mut redundant = peeled.iter().enumerate().any(|(j, &(jbits, r))| j != i && jbits == 0 && r == rem);
+                let mut redundant = peeled
+                    .iter()
+                    .enumerate()
+                    .any(|(j, &(jbits, r))| j != i && jbits == 0 && r == rem);
                 if !redundant {
-                    let others =
-                        self.mk_unions(alts.iter().enumerate().filter(|&(j, _)| j != i).map(|(_, &a)| a));
-                    if self.all_tag_bits(others, bits_memo) == 0 && self.mk_union(rem, others) == others {
+                    let others = self.mk_unions(
+                        arms.iter()
+                            .enumerate()
+                            .filter(|&(j, _)| j != i)
+                            .map(|(_, &a)| a),
+                    );
+                    if self.all_tag_bits(others, bits_memo) == 0
+                        && self.mk_union(rem, others) == others
+                    {
                         redundant = true;
                     }
                 }
                 if !redundant {
-                    let zero_bit_siblings: Vec<NodeId> = alts
+                    let zero_bit_siblings: Vec<NodeId> = arms
                         .iter()
                         .enumerate()
                         .filter(|&(j, _)| j != i && peeled[j].0 == 0)
@@ -5993,16 +6181,31 @@ impl RegexBuilder {
             }
         }
         match self.get_kind(node) {
-            Kind::Union | Kind::Concat | Kind::Inter | Kind::Lookahead | Kind::Lookbehind | Kind::Ordered => {
-                self.collect_zero_width_decline_bits_rec(self.get_left(node), mandatory, visited, bits_memo, out);
+            Kind::Union
+            | Kind::Concat
+            | Kind::Inter
+            | Kind::Lookahead
+            | Kind::Lookbehind
+            | Kind::Ordered => {
+                self.collect_zero_width_decline_bits_rec(
+                    self.get_left(node),
+                    mandatory,
+                    visited,
+                    bits_memo,
+                    out,
+                );
                 let r = self.get_right(node);
                 if r != NodeId::MISSING {
                     self.collect_zero_width_decline_bits_rec(r, mandatory, visited, bits_memo, out);
                 }
             }
-            Kind::Star | Kind::Compl => {
-                self.collect_zero_width_decline_bits_rec(self.get_left(node), mandatory, visited, bits_memo, out)
-            }
+            Kind::Star | Kind::Compl => self.collect_zero_width_decline_bits_rec(
+                self.get_left(node),
+                mandatory,
+                visited,
+                bits_memo,
+                out,
+            ),
             _ => {}
         }
     }
@@ -6202,7 +6405,12 @@ impl RegexBuilder {
         s
     }
 
-    fn ppw_chain(&self, s: &mut String, node_id: NodeId, paren: bool) -> Result<(), std::fmt::Error> {
+    fn ppw_chain(
+        &self,
+        s: &mut String,
+        node_id: NodeId,
+        paren: bool,
+    ) -> Result<(), std::fmt::Error> {
         let is_inter = node_id.is_inter(self);
         let mut ops = Vec::new();
         let mut stack = vec![node_id];
@@ -6523,7 +6731,11 @@ impl RegexBuilder {
         result
     }
 
-    pub fn prune_fwd(&mut self, node_id: NodeId, memo: &mut FxHashMap<(NodeId, bool), NodeId>) -> NodeId {
+    pub fn prune_fwd(
+        &mut self,
+        node_id: NodeId,
+        memo: &mut FxHashMap<(NodeId, bool), NodeId>,
+    ) -> NodeId {
         self.prune_rec::<true>(node_id, memo, false)
     }
 
@@ -6537,7 +6749,11 @@ impl RegexBuilder {
         node_id
     }
 
-    pub fn prune_rev(&mut self, node_id: NodeId, memo: &mut FxHashMap<(NodeId, bool), NodeId>) -> NodeId {
+    pub fn prune_rev(
+        &mut self,
+        node_id: NodeId,
+        memo: &mut FxHashMap<(NodeId, bool), NodeId>,
+    ) -> NodeId {
         self.prune_rec::<false>(node_id, memo, false)
     }
 
@@ -6547,10 +6763,13 @@ impl RegexBuilder {
             let l = self.simplify_fwd_initial_rec(node_id.left(self), &mut memo);
             let r = self.simplify_fwd_initial_rec(node_id.right(self), &mut memo);
             if r.is_concat(self)
-                && r.left(self).is_ts() && !r.right(self).is_lookahead(self)
-                    && l.is_begin_nullable(self) && !l.contains_tags(self) {
-                        return r;
-                    }
+                && r.left(self).is_ts()
+                && !r.right(self).is_lookahead(self)
+                && l.is_begin_nullable(self)
+                && !l.contains_tags(self)
+            {
+                return r;
+            }
         }
 
         self.simplify_fwd_initial_rec(node_id, &mut memo)
@@ -6652,7 +6871,8 @@ impl RegexBuilder {
         } else {
             (r, NodeId::EPS)
         };
-        self.try_covers_all_after_begin_union(head, tail).unwrap_or_else(|| self.mk_concat(l, r))
+        self.try_covers_all_after_begin_union(head, tail)
+            .unwrap_or_else(|| self.mk_concat(l, r))
     }
 
     fn try_covers_all_after_begin_union(&mut self, head: NodeId, tail: NodeId) -> Option<NodeId> {
@@ -6753,7 +6973,45 @@ impl RegexBuilder {
             return r;
         }
 
-        self.try_covers_all_after_begin_union(tail1, tail2).unwrap_or_else(|| self.mk_concat(l, r))
+        self.try_covers_all_after_begin_union(tail1, tail2)
+            .unwrap_or_else(|| self.mk_concat(l, r))
+    }
+
+    pub fn rev_prefix_no_begin(&mut self, rev: NodeId) -> Option<NodeId> {
+        if !rev.is_concat(self) || rev.left(self) != NodeId::BEGIN {
+            return None;
+        }
+        let mid_tail = rev.right(self);
+        let (neg, tail) = if mid_tail.is_concat(self) {
+            (mid_tail.left(self), mid_tail.right(self))
+        } else {
+            (mid_tail, NodeId::EPS)
+        };
+        if !neg.is_compl(self) {
+            return None;
+        }
+        let inside = neg.left(self);
+        if !inside.is_concat(self) || inside.left(self) != NodeId::TS {
+            return None;
+        }
+        let not_c = self.neg_single_char(inside.right(self))?;
+        let not_c_tail = self.mk_concat(not_c, tail);
+        Some(self.mk_concat(NodeId::TS, not_c_tail))
+    }
+
+    fn neg_single_char(&mut self, c: NodeId) -> Option<NodeId> {
+        if c.is_pred(self) {
+            let c_tset = c.pred_tset(self);
+            return Some(self.mk_pred_not(c_tset));
+        }
+        let uc = crate::unicode_classes::utf8_char(self);
+        let uc_rev = self.reverse(uc).ok()?;
+        if self.subsumes(uc_rev, c) == Some(true) {
+            let not_c = self.mk_compl(c);
+            Some(self.mk_inter(not_c, uc_rev))
+        } else {
+            None
+        }
     }
 
     fn try_begin_neg_pred_rewrite(&mut self, r: NodeId) -> Option<NodeId> {
@@ -6883,7 +7141,10 @@ impl RegexBuilder {
                         self.mk_union(p, acc)
                     })
                 } else if FWD {
-                    parts.iter().rev().fold(NodeId::BOT, |acc, &p| self.mk_union(p, acc))
+                    parts
+                        .iter()
+                        .rev()
+                        .fold(NodeId::BOT, |acc, &p| self.mk_union(p, acc))
                 } else {
                     let mut rels_map: FxHashMap<(NodeId, NodeId), NullsId> = FxHashMap::default();
                     for &p in &parts {
@@ -6930,7 +7191,8 @@ impl RegexBuilder {
                 let extra = self.get_extra(node_id);
                 let inner = self.get_lookahead_inner(node_id);
                 let la_tail_missing = self.get_lookahead_tail(node_id).is_missing();
-                let la_tail_anchor_free = la_tail_missing || !self.contains_anchors(self.get_lookahead_tail(node_id));
+                let la_tail_anchor_free =
+                    la_tail_missing || !self.contains_anchors(self.get_lookahead_tail(node_id));
                 let body = if !in_la && la_tail_anchor_free {
                     self.strip_la_body_end(inner)
                 } else {
@@ -7146,7 +7408,12 @@ impl RegexBuilder {
 
     fn elim_terms(&mut self, node_id: NodeId) -> Option<Vec<ElimTerm>> {
         const MAX_TERMS: usize = 64;
-        let plain = |n| ElimTerm { pre: NodeId::TS, body: n, post: NodeId::TS, opaque: false };
+        let plain = |n| ElimTerm {
+            pre: NodeId::TS,
+            body: n,
+            post: NodeId::TS,
+            opaque: false,
+        };
         if !self.contains_look(node_id) {
             return Some(vec![plain(node_id)]);
         }
@@ -7247,7 +7514,12 @@ impl RegexBuilder {
                 let ctx = self.mk_concat(NodeId::TS, inner);
                 let prev = self.get_lookbehind_prev(node_id);
                 let tp = if prev.is_missing() {
-                    vec![ElimTerm { pre: NodeId::TS, body: NodeId::EPS, post: NodeId::TS, opaque: false }]
+                    vec![ElimTerm {
+                        pre: NodeId::TS,
+                        body: NodeId::EPS,
+                        post: NodeId::TS,
+                        opaque: false,
+                    }]
                 } else {
                     self.elim_terms(prev)?
                 };
@@ -7291,7 +7563,8 @@ impl RegexBuilder {
         match self.get_kind(node) {
             Kind::Begin | Kind::End | Kind::Tag => true,
             Kind::Union | Kind::Concat => {
-                self.is_pure_anchor_chain(node.left(self)) && self.is_pure_anchor_chain(node.right(self))
+                self.is_pure_anchor_chain(node.left(self))
+                    && self.is_pure_anchor_chain(node.right(self))
             }
             _ => false,
         }
@@ -7385,7 +7658,6 @@ impl RegexBuilder {
             }
         }
     }
-
 
     pub fn is_empty_lang(&mut self, node: NodeId) -> Option<bool> {
         if node == NodeId::BOT {
@@ -7545,7 +7817,11 @@ impl RegexBuilder {
             return Some(true);
         }
 
-        fn find(node: NodeId, uf_mapping: &mut FxHashMap<NodeId, usize>, uf: &mut union_find::UF) -> usize {
+        fn find(
+            node: NodeId,
+            uf_mapping: &mut FxHashMap<NodeId, usize>,
+            uf: &mut union_find::UF,
+        ) -> usize {
             if let Some(&id) = uf_mapping.get(&node) {
                 uf.find(id)
             } else {
@@ -7598,15 +7874,18 @@ impl RegexBuilder {
         Some(true)
     }
 
-    /// node simplification preserving the language. expensive, but useful 
-    /// for crunching large patterns down to a more manageable size.
+    /// Language-preserving simplification; expensive.
     pub fn simplify(&mut self, node_id: NodeId) -> NodeId {
         let mut memo: FxHashMap<NodeId, NodeId> = FxHashMap::default();
         self.simplify_rec(node_id, &mut memo)
     }
 
     /// `aX|bX|Y` -> `(a|b)X|Y`
-    fn factor_union_tails(&mut self, union: NodeId, memo: &mut FxHashMap<NodeId, NodeId>) -> NodeId {
+    fn factor_union_tails(
+        &mut self,
+        union: NodeId,
+        memo: &mut FxHashMap<NodeId, NodeId>,
+    ) -> NodeId {
         if !union.is_union(self) {
             return union;
         }
@@ -7615,7 +7894,10 @@ impl RegexBuilder {
         let mut by_tail: FxHashMap<NodeId, Vec<NodeId>> = FxHashMap::default();
         for &arm in &arms {
             if arm.is_concat(self) {
-                by_tail.entry(arm.right(self)).or_default().push(arm.left(self));
+                by_tail
+                    .entry(arm.right(self))
+                    .or_default()
+                    .push(arm.left(self));
             }
         }
         if by_tail.values().all(|heads| heads.len() < 2) {
@@ -7625,7 +7907,9 @@ impl RegexBuilder {
         for &arm in &arms {
             if arm.is_concat(self) {
                 let tail = arm.right(self);
-                let Some(heads) = by_tail.remove(&tail) else { continue };
+                let Some(heads) = by_tail.remove(&tail) else {
+                    continue;
+                };
                 if heads.len() == 1 {
                     out.push(arm);
                 } else {

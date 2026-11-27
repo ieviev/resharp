@@ -42,11 +42,13 @@ _*cat_*&_*dog_*           contains both "cat" and "dog"
 _*cat_*&_*dog_*&_{5,30}   ...and is 5-30 characters long
 ```
 
-Intersection has higher precedence than alternatives: `a|b&c` is parsed as `a|(b&c)`.
+Intersection has higher precedence than union: `a|b&c` is parsed as `a|(b&c)`.
 
 ### `~(...)`: complement
 
 Matches everything the inner pattern does **not** match. Parentheses are required.
+
+Capture groups inside a complement are rejected at parse time.
 
 ```
 ~(_*\d\d_*)     no consecutive digits
@@ -210,7 +212,7 @@ Flags apply from the point they appear until the end of the enclosing group.
 
 Matches are **leftmost-longest**. This differs from most regex engines which use leftmost-greedy (PCRE).
 
-Alternation order does not affect what gets matched, only length does. For `y|yes|n|no` against `yes please`, RE# matches `yes`, while PCRE / Rust `regex` match `y`.
+Union order does not affect what gets matched, only length does. For `y|yes|n|no` against `yes please`, RE# matches `yes`, while PCRE / Rust `regex` match `y`.
 
 ## Experimental features
 
@@ -220,6 +222,8 @@ Alternation order does not affect what gets matched, only length does. For `y|ye
 
 - `(\w+)@([\w.]+)` captures nothing, plain `(...)` is non-capturing.
 - `(?<user>\w+)@(?<host>[\w.]+)` captures by name.
+- A capture group inside `*`, `+` or a repeat that can match twice or more is a parse error. Put the repeat inside the group: `(?<x>a+)`.
+- Declaring the same name twice is a parse error, including across `|` arms.
 - `(??\w+)@(??[\w.]+)` captures by position.
 
 See `docs/api.md` for the capture API.

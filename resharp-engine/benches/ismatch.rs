@@ -74,9 +74,8 @@ fn bench_ismatch(c: &mut Criterion) {
         g.finish();
     }
 
-    // alternation - match exists
     {
-        let mut g = c.benchmark_group("is_match/alternation-hit");
+        let mut g = c.benchmark_group("is_match/union-hit");
         g.throughput(Throughput::Bytes(input.len() as u64));
         let rs = resharp::Regex::new("Sherlock|Holmes|Watson|Irene|Adler").unwrap();
         let rx = regex::Regex::new("Sherlock|Holmes|Watson|Irene|Adler").unwrap();

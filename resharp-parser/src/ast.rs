@@ -127,12 +127,14 @@ pub enum ErrorKind {
     /// PCRE look-around syntax rejected for a better error message, e.g.
     /// `(?=re)`, `(?!re)`, `(?<=re)`, `(?<!re)` (otherwise invalid anyway).
     UnsupportedLookAround,
-    /// Unsupported RE# regex construct.
-    UnsupportedResharpRegex,
+    /// Construct not supported, with the reason.
+    Unsupported(&'static str),
     /// Lazy quantifiers (e.g., `*?`, `+?`, `??`, `{n,m}?`) are not supported.
     UnsupportedLazyQuantifier,
     ComplementGroupExpected,
     CaptureGroupInLookaround,
+    CaptureGroupInComplement,
+    CaptureGroupInRepetition,
 }
 
 impl core::fmt::Display for ErrorKind {
@@ -185,13 +187,13 @@ impl core::fmt::Display for ErrorKind {
                 write!(f, "duplicate capture group name")
             }
             GroupNameEmpty => write!(f, "empty capture group name"),
-            GroupNameInvalid => write!(f, "invalid capture group character"),
+            GroupNameInvalid => write!(f, "invalid character in capture group name"),
             GroupNameUnexpectedEof => write!(f, "unclosed capture group name"),
             GroupUnclosed => write!(f, "unclosed group"),
             GroupUnopened => write!(f, "unopened group"),
             NestLimitExceeded(limit) => write!(
                 f,
-                "exceed the maximum number of \
+                "exceeded the maximum number of \
                  nested parentheses/brackets ({})",
                 limit
             ),
@@ -243,14 +245,23 @@ impl core::fmt::Display for ErrorKind {
                 "look-around, including look-ahead and look-behind, \
                  is not supported"
             ),
-            UnsupportedResharpRegex => write!(f, "this pattern is not supported"),
+            Unsupported(reason) => write!(f, "{reason}"),
             UnsupportedLazyQuantifier => {
-                write!(f, "lazy quantifiers are not supported")
+                write!(
+                    f,
+                    "lazy quantifiers are not supported; use a complement, e.g. `a.*?b` -> `a(.*&~(_*b_*))b`"
+                )
             }
-            ComplementGroupExpected => write!(f, "expected ( after ~ for complement group"),
-            CaptureGroupInLookaround => write!(
+            ComplementGroupExpected => write!(f, "expected `(` after `~`, as in `~(...)`"),
+            CaptureGroupInLookaround => {
+                write!(f, "capturing groups are not supported inside a lookaround")
+            }
+            CaptureGroupInComplement => {
+                write!(f, "capturing groups are not supported inside a complement")
+            }
+            CaptureGroupInRepetition => write!(
                 f,
-                "capturing groups are not supported inside a lookaround"
+                "capture group inside a repeat that can run twice or more; repeat inside the group instead: `(?<x>a+)`"
             ),
         }
     }
@@ -304,8 +315,8 @@ pub enum Ast {
     Repetition(Box<Repetition>),
     /// A grouped regular expression.
     Group(Box<Group>),
-    /// An alternation of regular expressions.
-    Alternation(Box<Alternation>),
+    /// A union of regular expressions.
+    Union(Box<Union>),
     /// A concatenation of regular expressions.
     Concat(Box<Concat>),
     Intersection(Box<Intersection>),
@@ -391,9 +402,9 @@ impl Ast {
         }
     }
 
-    /// Create a "alternation" AST item.
-    pub fn alternation(e: Alternation) -> Ast {
-        Ast::Alternation(Box::new(e))
+    /// Create a "union" AST item.
+    pub fn union(e: Union) -> Ast {
+        Ast::Union(Box::new(e))
     }
 
     /// Create a "concat" AST item.
@@ -415,7 +426,7 @@ impl Ast {
             Ast::ClassBracketed(ref x) => &x.span,
             Ast::Repetition(ref x) => &x.span,
             Ast::Group(ref x) => &x.span,
-            Ast::Alternation(ref x) => &x.span,
+            Ast::Union(ref x) => &x.span,
             Ast::Concat(ref x) => &x.span,
             Ast::Intersection(ref x) => &x.span,
             Ast::Complement(ref x) => &x.span,
@@ -443,7 +454,7 @@ impl Ast {
             Ast::ClassBracketed(_)
             | Ast::Repetition(_)
             | Ast::Group(_)
-            | Ast::Alternation(_)
+            | Ast::Union(_)
             | Ast::Intersection(_)
             | Ast::Lookaround(_)
             | Ast::Complement(_)
@@ -452,22 +463,22 @@ impl Ast {
     }
 }
 
-/// An alternation of regular expressions.
+/// A union of regular expressions.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Alternation {
-    /// The span of this alternation.
+pub struct Union {
+    /// The span of this union.
     pub span: Span,
-    /// The alternate regular expressions.
+    /// The union arms.
     pub asts: Vec<Ast>,
 }
 
-impl Alternation {
-    /// `Ast::empty` if no arms, the sole arm if one, else `Ast::alternation`.
+impl Union {
+    /// `Ast::empty` if no arms, the sole arm if one, else `Ast::union`.
     pub fn into_ast(mut self) -> Ast {
         match self.asts.len() {
             0 => Ast::empty(self.span),
             1 => self.asts.pop().unwrap(),
-            _ => Ast::alternation(self),
+            _ => Ast::union(self),
         }
     }
 }
@@ -783,12 +794,12 @@ impl Ast {
     }
 }
 
-/// An alternation of regular expressions.
+/// A union of regular expressions.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Intersection {
-    /// The span of this alternation.
+    /// The span of this union.
     pub span: Span,
-    /// The alternate regular expressions.
+    /// The union arms.
     pub asts: Vec<Ast>,
 }
 

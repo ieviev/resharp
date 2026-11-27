@@ -60,11 +60,11 @@ fn bench_literal(c: &mut Criterion) {
     group.finish();
 }
 
-fn bench_literal_alternation(c: &mut Criterion) {
+fn bench_literal_union(c: &mut Criterion) {
     let haystack = load_haystack("en-sampled.txt");
     let input = haystack.as_bytes();
 
-    let mut group = c.benchmark_group("literal-alternation");
+    let mut group = c.benchmark_group("literal-union");
     group.throughput(Throughput::Bytes(input.len() as u64));
     bench_three!(group, "Sherlock|Holmes|Watson|Irene|Adler", input);
     group.finish();
@@ -339,11 +339,10 @@ fn bench_readme(c: &mut Criterion) {
         eprintln!("readme/dictionary-nocase/fancy-regex: {count} matches, {mib_s:.2} MiB/s ({elapsed:.2?})");
     }
 
-    // 3. literal alternation
     {
         let haystack = load_haystack("en-sampled.txt");
         let input = haystack.as_bytes();
-        let mut g = c.benchmark_group("readme/literal-alternation");
+        let mut g = c.benchmark_group("readme/literal-union");
         g.throughput(Throughput::Bytes(input.len() as u64));
         bench_three!(g, "Sherlock|Holmes|Watson|Irene|Adler", input);
         g.finish();

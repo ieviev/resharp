@@ -56,34 +56,6 @@ matches = [[0, 3]]
 groups = [[[0, 2], [0, 1], [1, 2]]]
 
 [[test]]
-name = "capture_bounded_repetition_keeps_last_iteration"
-pattern = "(?P<x>a){2,3}"
-input = "aaa"
-matches = [[0, 3]]
-groups = [[[2, 3]]]
-
-[[test]]
-name = "capture_bounded_repetition_beyond_min_1"
-pattern = "(?P<x>a){2,3}"
-input = "aa"
-matches = [[0, 2]]
-groups = [[[1, 2]]]
-
-[[test]]
-name = "capture_bounded_repetition_beyond_min_2"
-pattern = "(?P<x>a){1,2}"
-input = "aa"
-matches = [[0, 2]]
-groups = [[[1, 2]]]
-
-[[test]]
-name = "capture_bounded_repetition_beyond_min_3"
-pattern = "(?P<x>a){1,3}"
-input = "aaa"
-matches = [[0, 3]]
-groups = [[[2, 3]]]
-
-[[test]]
 name = "capture_empty_group_spans"
 pattern = "(?P<x>a*)"
 input = ""
@@ -266,41 +238,6 @@ matches = [[0, 3]]
 groups = [[[0, 1], [1, 2], [2, 3]]]
 
 [[test]]
-name = "capture_bounded_repeat_nullable_body_trailing_atom_1"
-pattern = "(?P<g0>.*){2,3}.?"
-input = "ab"
-matches = [[0, 2], [2, 2]]
-groups = [[[2, 2]], [[2, 2]]]
-
-[[test]]
-name = "capture_bounded_repeat_nullable_body_trailing_atom_2"
-pattern = "(?P<g0>.*){2,3}.?"
-input = "abc"
-matches = [[0, 3], [3, 3]]
-groups = [[[3, 3]], [[3, 3]]]
-
-[[test]]
-name = "capture_bounded_repeat_nullable_body_trailing_atom_3"
-pattern = "(?P<g0>.*){2,3}.?"
-input = "abcd"
-matches = [[0, 4], [4, 4]]
-groups = [[[4, 4]], [[4, 4]]]
-
-[[test]]
-name = "capture_bounded_repeat_nullable_body_no_trailing_atom"
-pattern = "(?P<g0>.*){2,3}"
-input = "abc"
-matches = [[0, 3], [3, 3]]
-groups = [[[3, 3]], [[3, 3]]]
-
-[[test]]
-name = "capture_bounded_repeat_nullable_body_disjoint_class_tail"
-pattern = "[::]+(?P<g0>.*){2,5}[^a]{0,3}"
-input = "::xyz"
-matches = [[0, 5]]
-groups = [[[5, 5]]]
-
-[[test]]
 name = "capture_mandatory_lookahead_with_trailing_optional_atom_keeps_span"
 pattern = "(?P<g0>.(?!b+)b?)."
 input = "cb-"
@@ -350,32 +287,11 @@ matches = [[0, 2]]
 groups = [[[1, 1]]]
 
 [[test]]
-name = "capture_exact_count_repeat_of_multi_atom_lookahead_does_not_corrupt_later_capture"
-pattern = "(?P<g1>(?!.{2}b{3})){3}a+(?P<g2>.{4})."
-input = "aaaabcde"
-matches = [[0, 8]]
-groups = [[[0, 0], [3, 7]]]
-
-[[test]]
 name = "capture_optional_lookahead_before_quantified_tail_participates"
 pattern = "(?P<g0>.(?=a))?.+"
 input = "aa"
 matches = [[0, 2]]
 groups = [[[0, 1]]]
-
-[[test]]
-name = "capture_bounded_range_repeat_of_lookahead_no_corruption"
-pattern = "(?P<g0>(?!x)){1,2}(?P<g3>a+)"
-input = "aa"
-matches = [[0, 2]]
-groups = [[[0, 0], [0, 2]]]
-
-[[test]]
-name = "capture_bounded_range_repeat_disjoint_class_priority"
-pattern = "(?P<g1>(?P<g0>[^:-]){2,3}c*)?.?b"
-input = "xyzcb"
-matches = [[0, 5]]
-groups = [[[0, 4], [2, 3]]]
 
 [[test]]
 name = "capture_wrapping_lookahead_before_star_then_mandatory_tail"
@@ -392,28 +308,21 @@ matches = [[0, 2]]
 groups = [[[0, 1]]]
 
 [[test]]
-name = "capture_bounded_repeat_reentrant_optional_participates_when_last_matches"
-pattern = "(?:(?P<g1>.)?){2}"
-input = "ab"
-matches = [[0, 2], [2, 2]]
-groups = [[[1, 2]], [[]]]
-
-[[test]]
-name = "capture_anchor_alternation_prefix_no_corruption_1"
+name = "capture_anchor_union_prefix_no_corruption_1"
 pattern = "(?:\\A|x)(?P<g1>a)?b"
 input = "ab"
 matches = [[0, 2]]
 groups = [[[0, 1]]]
 
 [[test]]
-name = "capture_anchor_alternation_prefix_no_corruption_2"
+name = "capture_anchor_union_prefix_no_corruption_2"
 pattern = "(?:\\A|x)(?P<g1>a)?b"
 input = "b"
 matches = [[0, 1]]
 groups = [[[]]]
 
 [[test]]
-name = "capture_anchor_alternation_prefix_no_corruption_3"
+name = "capture_anchor_union_prefix_no_corruption_3"
 pattern = "(?:\\A|x)(?P<g1>a)?b"
 input = "xab"
 matches = [[0, 3]]
@@ -457,7 +366,7 @@ matches = [[0, 3]]
 groups = [[]]
 
 [[test]]
-name = "capture_bare_alternation_groups_do_not_change_match_spans"
+name = "capture_bare_union_groups_do_not_change_match_spans"
 pattern = '(a|aa)(b|bb)'
 input = "aabb"
 matches = [[0, 4]]
@@ -634,7 +543,7 @@ pattern = '(?P<x>a)+'
 expect_error = true
 
 [[test]]
-name = "capture_named_group_alternation_star_rejected"
+name = "capture_named_group_union_star_rejected"
 pattern = '(?P<x>a|aa)*'
 expect_error = true
 
@@ -649,148 +558,22 @@ pattern = 'a(?P<x>b)*c'
 expect_error = true
 
 [[test]]
-name = "capture_named_group_exact_repeat_supported"
-pattern = '(?P<x>a){2}'
-input = "aa"
-matches = [[0, 2]]
-groups = [[[1, 2]]]
-
-[[test]]
-name = "capture_outer_repeat_wrapping_bounded_range_capture_min_one"
-pattern = '(?:(?P<g0>b){1,2}){2}'
-input = "bbbb"
-matches = [[0, 4]]
-groups = [[[3, 4]]]
-
-[[test]]
-name = "capture_outer_repeat_wrapping_bounded_range_capture_min_zero"
-pattern = '(?:(?P<g0>b){0,2}){2}'
-input = "bbbb"
-matches = [[0, 4], [4, 4]]
-groups = [[[3, 4]], [[]]]
-
-[[test]]
-name = "capture_optional_group_after_mandatory_atom_exact_repeat"
-pattern = '(?:b(?P<g0>a)?){2}'
-input = "baba"
-matches = [[0, 4]]
-groups = [[[3, 4]]]
-
-[[test]]
-name = "capture_optional_group_after_mandatory_atom_two_two_repeat"
-pattern = '(?:b(?P<g0>a)?){2,2}'
-input = "bab"
-matches = [[0, 3]]
-groups = [[[1, 2]]]
-
-[[test]]
-name = "capture_optional_group_after_mandatory_atom_one_two_repeat"
-pattern = '(?:b(?P<g0>a)?){1,2}'
-input = "baba"
-matches = [[0, 4]]
-groups = [[[3, 4]]]
-
-[[test]]
-name = "capture_outer_capture_around_optional_group_in_repeated_body"
-pattern = '(?P<g1>b(?P<g0>a)?){2}'
-input = "baba"
-matches = [[0, 4]]
-groups = [[[2, 4], [3, 4]]]
-
-[[test]]
 name = "capture_repeated_optional_capture_one_repeat_then_atom"
 pattern = '(?:(?P<g0>.)?){1}a'
 input = "ca"
 groups = [[[0, 1]]]
 
 [[test]]
-name = "capture_repeated_optional_capture_two_repeats_then_atom"
-pattern = '(?:(?P<g0>.)?){2}a'
-input = "xya"
-matches = [[0, 3]]
-groups = [[[1, 2]]]
-
-[[test]]
-name = "capture_repeated_optional_capture_range_repeat_then_atom"
-pattern = '(?:(?P<g0>.)?){1,2}a'
-input = "xya"
-matches = [[0, 3]]
-groups = [[[1, 2]]]
-
-[[test]]
-name = "capture_repeated_optional_capture_three_repeats_then_atom"
-pattern = '(?:(?P<g0>.)?){3}a'
-input = "xyza"
-matches = [[0, 4]]
-groups = [[[2, 3]]]
-
-[[test]]
-name = "capture_repeated_mandatory_capture_then_atom"
-pattern = '(?:(?P<g0>.)){2}a'
-input = "xya"
-matches = [[0, 3]]
-groups = [[[1, 2]]]
-
-[[test]]
-name = "capture_repeated_optional_capture_no_trailing_atom"
-pattern = '(?:(?P<g0>.)?){2}'
-input = "xy"
-matches = [[0, 2], [2, 2]]
-groups = [[[1, 2]], [[]]]
-
-[[test]]
-name = "capture_outer_capture_around_repeated_optional_capture_then_optional_atom"
-pattern = '(?P<g1>(?P<g0>.)?){1,2}.?'
-input = "xyz"
-matches = [[0, 3], [3, 3]]
-groups = [[[1, 2], [1, 2]], [[3, 3], []]]
-
-[[test]]
-name = "capture_leftmost_longest_prefers_longer_alternative"
+name = "capture_leftmost_longest_prefers_longer_union_arm"
 pattern = '(?P<w>a|ab)(?P<rest>c|bc)'
 input = "abc"
 groups = [[[0, 2], [2, 3]]]
-
-[[test]]
-name = "capture_bounded_repeat_optional_extra_iteration_runs_after_mandatory_ones"
-pattern = '(?P<g1>.+(?:b.)?){1,2}a'
-input = "xbyza"
-matches = [[0, 5]]
-groups = [[[0, 4]]]
 
 [[test]]
 name = "capture_greedy_star_prefers_more_iterations_over_stale_early_exit_sibling"
 pattern = '(?P<g0>(?!c+))[^b]*(?P<g1>a*).+'
 input = ":-b"
 groups = [[[0, 0], [2, 2]]]
-
-[[test]]
-name = "capture_bounded_repeat_of_reentrant_optional_capture_clears_on_skipped_last_iteration"
-pattern = '(?:(?P<g1>.+)?){2}'
-input = "ab"
-matches = [[0, 2], [2, 2]]
-groups = [[[0, 2]], [[]]]
-
-[[test]]
-name = "capture_reentrant_optional_capture_before_mandatory_literal_still_clears"
-pattern = '(?:(?P<g1>.+)?){2}x'
-input = "abx"
-matches = [[0, 3]]
-groups = [[[0, 2]]]
-
-[[test]]
-name = "capture_reentrant_optional_capture_before_mandatory_atom_in_repeated_unit_clears"
-pattern = '(?:(?P<g0>.)?.){2}'
-input = "abcd"
-matches = [[0, 4]]
-groups = [[[2, 3]]]
-
-[[test]]
-name = "capture_optional_capture_before_repeated_plus_capture"
-pattern = '(?P<g0>..)?(?P<g1>.+){2}'
-input = "abcde"
-matches = [[0, 5]]
-groups = [[[0, 2], [4, 5]]]
 
 [[test]]
 name = "capture_anonymous_group_mixed_with_bare_non_capturing_groups"
@@ -821,27 +604,27 @@ input = "///!x"
 groups = [[[0, 3], [3, 5]]]
 
 [[test]]
-name = "capture_anchor_alternation_prefix_gated_optional_capture_ascii"
+name = "capture_anchor_union_prefix_gated_optional_capture_ascii"
 pattern = '(?:\A|x)(?:(?P<g1>[^x]+)::)?(?P<g2>[^x]+)'
 input = "ab"
 groups = [[[], [0, 2]]]
 ascii = true
 
 [[test]]
-name = "capture_anchor_alternation_prefix_gated_optional_capture_javascript"
+name = "capture_anchor_union_prefix_gated_optional_capture_javascript"
 pattern = '(?:\A|x)(?:(?P<g1>[^x]+)::)?(?P<g2>[^x]+)'
 input = "ab"
 groups = [[[], [0, 2]]]
 javascript = true
 
 [[test]]
-name = "capture_anchor_alternation_prefix_gated_optional_capture_default"
+name = "capture_anchor_union_prefix_gated_optional_capture_default"
 pattern = '(?:\A|x)(?:(?P<g1>[^x]+)::)?(?P<g2>[^x]+)'
 input = "ab"
 groups = [[[], [0, 2]]]
 
 [[test]]
-name = "capture_anchor_alternation_prefix_gated_optional_capture_full"
+name = "capture_anchor_union_prefix_gated_optional_capture_full"
 pattern = '(?:\A|x)(?:(?P<g1>[^x]+)::)?(?P<g2>[^x]+)'
 input = "ab"
 groups = [[[], [0, 2]]]
@@ -890,7 +673,7 @@ compile_only = true
 kind = "Dfa"
 
 [[test]]
-name = "capture_kind_dfa_alternation_of_groups"
+name = "capture_kind_dfa_union_of_groups"
 pattern = '(?P<x>a)|(?P<x2>bb)'
 compile_only = true
 kind = "Dfa"
@@ -1072,91 +855,7 @@ input = "bbca:a-."
 groups = [[[0, 0], [0, 0], [0, 2]]]
 
 [[test]]
-name = "nested_capture_stale_span_after_bounded_repeat_skips_optional"
-pattern = '(?:(?P<g1>(?P<g0>(?!a)).)?.){2}'
-input = "xyz"
-matches = [[0, 3]]
-groups = [[[0, 1], [0, 0]]]
-
-[[test]]
-name = "two_char_body_variant"
-pattern = '(?:(?P<g1>(?P<g0>(?!a))..)?.){2}'
-input = "wxyz"
-matches = [[0, 4]]
-groups = [[[0, 2], [0, 0]]]
-
-[[test]]
-name = "no_stale_span_when_optional_never_participates"
-pattern = '(?:(?P<g1>(?P<g0>(?!a)).)?.){2}'
-input = "xy"
-matches = [[0, 2]]
-groups = [[[], []]]
-
-[[test]]
-name = "both_participate_when_input_long_enough"
-pattern = '(?:(?P<g1>(?P<g0>(?!a)).)?.){2}'
-input = "wxyz"
-matches = [[0, 4]]
-groups = [[[2, 3], [2, 2]]]
-
-[[test]]
-name = "ordinary_nullable_inner_capture_variant"
-pattern = '(?:(?P<g2>(?P<g1>b?).)?.){2}'
-input = "bxby"
-matches = [[0, 4]]
-groups = [[[0, 2], [0, 1]]]
-
-[[test]]
-name = "star_tail_variant"
-pattern = '(?:(?P<g2>(?P<g1>b?).)?.*c){2}'
-input = "xcyc"
-matches = [[0, 4]]
-groups = [[[2, 3], [2, 2]]]
-
-[[test]]
-name = "nested_capture_of_greedy_unbounded_prefix_stays_stale_across_reentry"
-pattern = '(?:(?P<g1>a+(?P<g0>a*))?){2}'
-input = "aaa"
-matches = [[0, 3], [3, 3]]
-groups = [[[0, 3], [3, 3]], [[], []]]
-
-[[test]]
-name = "full_repro_trailing_atoms_after_reentrant_optional"
-pattern = '(?:(?P<g1>.+(?P<g0>.*))?){2}.{2}'
-input = "abcdef"
-matches = [[0, 6]]
-groups = [[[0, 4], [4, 4]]]
-
-[[test]]
-name = "reentrant_optional_without_nesting_still_updates_on_genuine_reentry"
-pattern = '(?:b(?P<g0>a)?){2}'
-input = "baba"
-matches = [[0, 4]]
-groups = [[[3, 4]]]
-
-[[test]]
-name = "bounded_repeat_alternation_branch_not_taken_is_cleared"
-pattern = '(?P<g1>(?P<g2>a)|(?P<g3>b)){2}'
-input = "ab"
-matches = [[0, 2]]
-groups = [[[1, 2], [], [1, 2]]]
-
-[[test]]
-name = "bounded_repeat_alternation_other_direction"
-pattern = '(?P<g1>(?P<g2>a)|(?P<g3>b)){2}'
-input = "ba"
-matches = [[0, 2]]
-groups = [[[1, 2], [1, 2], []]]
-
-[[test]]
-name = "bounded_repeat_three_way_alternation"
-pattern = '(?P<g1>(?P<g2>a)|(?P<g3>b)|(?P<g4>c)){3}'
-input = "abc"
-matches = [[0, 3]]
-groups = [[[2, 3], [], [], [2, 3]]]
-
-[[test]]
-name = "anchor_in_losing_alternation_branch_not_credited_with_capture"
+name = "anchor_arm_failing_at_match_start_not_credited_with_capture"
 pattern = '(?P<g1>\Aa)|a'
 input = "ba"
 groups = [[[]]]
@@ -1186,62 +885,6 @@ pattern = '(?P<g1>(?P<g0>(?!a))a)?(?!b)'
 input = "a"
 matches = [[0, 0], [1, 1]]
 groups = [[[], []], [[], []]]
-
-[[test]]
-name = "bounded_repeat_final_iteration_takes_zero_width_sibling_clears_stale_parent_and_child"
-pattern = '(?:(?P<g4>(?P<g2>a)b)|(?P<g1>c?)){2}'
-input = "abc"
-matches = [[0, 3], [3, 3]]
-groups = [[[0, 2], [0, 1], [2, 3]], [[], [], [3, 3]]]
-
-[[test]]
-name = "bounded_repeat_final_iteration_takes_z_anchor_sibling_clears_stale_parent_and_child"
-pattern = '(?:(?P<g1>\z)|(?P<g4>(?P<g2>a*)b)){2}'
-input = "ab"
-matches = [[0, 2], [2, 2]]
-groups = [[[2, 2], [0, 2], [0, 1]], [[2, 2], [], []]]
-
-[[test]]
-name = "bounded_repeat_final_iteration_takes_optional_sibling_clears_stale_parent_and_child"
-pattern = '(?:(?P<g1>c?)|(?P<g4>(?P<g2>a*)b)){2}'
-input = "cab"
-matches = [[0, 3], [3, 3]]
-groups = [[[0, 1], [1, 3], [1, 2]], [[3, 3], [], []]]
-
-[[test]]
-name = "nested_optional_child_participates_across_line_break_parent_must_also_participate"
-pattern = '(?:(?P<g1>.(?P<g0>\n?))?){2}'
-input = "a\nbc"
-matches = [[0, 3], [3, 4], [4, 4]]
-groups = [[[2, 3], [3, 3]], [[3, 4], [4, 4]], [[], []]]
-
-[[test]]
-name = "nested_optional_child_no_line_break_still_correct"
-pattern = '(?:(?P<g1>.(?P<g0>\n?))?){2}'
-input = "abcd"
-matches = [[0, 2], [2, 4], [4, 4]]
-groups = [[[1, 2], [2, 2]], [[3, 4], [4, 4]], [[], []]]
-
-[[test]]
-name = "nested_optional_no_second_iteration_both_absent"
-pattern = '(?:(?P<g1>.(?P<g0>\n?))?){2}'
-input = "a"
-matches = [[0, 1], [1, 1]]
-groups = [[[0, 1], [1, 1]], [[], []]]
-
-[[test]]
-name = "nested_optional_child_negated_class_variant"
-pattern = '(?:(?P<g1>.(?P<g0>[^.]?))?){2}'
-input = "abcd"
-matches = [[0, 4], [4, 4]]
-groups = [[[2, 4], [3, 4]], [[], []]]
-
-[[test]]
-name = "nested_optional_child_plus_parent_variant"
-pattern = '(?:(?P<g1>.+(?P<g0>[^.]?))?){2}.+'
-input = "abcdef"
-matches = [[0, 6]]
-groups = [[[0, 5], [5, 5]]]
 
 [[test]]
 name = "zero_progress_positive_lookahead_optional_participates_ascii"
@@ -1290,41 +933,34 @@ input = "cd"
 groups = [[[0, 0]]]
 
 [[test]]
-name = "zero_progress_positive_lookahead_optional_in_reentrant_repeat_still_participates_from_mandatory_copy"
-pattern = '(?P<g0>(?!x)){1,2}(?P<g3>a+)'
-input = "aa"
-matches = [[0, 2]]
-groups = [[[0, 0], [0, 2]]]
-
-[[test]]
-name = "union_priority_length_tiebreak_is_unicode_mode_independent"
+name = "union_length_maximization_is_unicode_mode_independent"
 pattern = "(?P<g2>(?:..|b{1,4})+)a+"
 input = "baa"
 groups = [[[0, 2]]]
 
 [[test]]
-name = "union_priority_length_tiebreak_is_unicode_mode_independent_ascii"
+name = "union_length_maximization_is_unicode_mode_independent_ascii"
 pattern = "(?P<g2>(?:..|b{1,4})+)a+"
 ascii = true
 input = "baa"
 groups = [[[0, 2]]]
 
 [[test]]
-name = "union_priority_length_tiebreak_is_unicode_mode_independent_javascript"
+name = "union_length_maximization_is_unicode_mode_independent_javascript"
 pattern = "(?P<g2>(?:..|b{1,4})+)a+"
 javascript = true
 input = "baa"
 groups = [[[0, 2]]]
 
 [[test]]
-name = "union_priority_length_tiebreak_is_unicode_mode_independent_full"
+name = "union_length_maximization_is_unicode_mode_independent_full"
 pattern = "(?P<g2>(?:..|b{1,4})+)a+"
 full = true
 input = "baa"
 groups = [[[0, 2]]]
 
 [[test]]
-name = "final_state_multi_winner_tie_prefers_leftmost_group_length"
+name = "final_state_multi_accepting_tie_maximizes_leftmost_group"
 pattern = "(?P<g1>(?P<g0>(?!c))a*)(?P<g3>.(?P<g2>.*))"
 input = "aa.b."
 groups = [[[0, 2], [0, 0], [2, 5], [3, 5]]]
@@ -1423,27 +1059,27 @@ input = "baa"
 groups = [[[2, 2], []]]
 
 [[test]]
-name = "mandatory_alternation_union_lets_both_lookaround_branches_participate"
+name = "mandatory_union_lets_both_lookaround_branches_participate"
 pattern = "(?:(?P<g0>(?!.-))|(?P<g1>(?=.?)))(?P<g2>.{2})"
 input = "aa"
 groups = [[[0, 0], [0, 0], [0, 2]]]
 
 [[test]]
-name = "mandatory_alternation_union_lets_both_lookaround_branches_participate_ascii"
+name = "mandatory_union_lets_both_lookaround_branches_participate_ascii"
 pattern = "(?:(?P<g0>(?!.-))|(?P<g1>(?=.?)))(?P<g2>.{2})"
 ascii = true
 input = "aa"
 groups = [[[0, 0], [0, 0], [0, 2]]]
 
 [[test]]
-name = "mandatory_alternation_union_lets_both_lookaround_branches_participate_javascript"
+name = "mandatory_union_lets_both_lookaround_branches_participate_javascript"
 pattern = "(?:(?P<g0>(?!.-))|(?P<g1>(?=.?)))(?P<g2>.{2})"
 javascript = true
 input = "aa"
 groups = [[[0, 0], [0, 0], [0, 2]]]
 
 [[test]]
-name = "mandatory_alternation_union_lets_both_lookaround_branches_participate_full"
+name = "mandatory_union_lets_both_lookaround_branches_participate_full"
 pattern = "(?:(?P<g0>(?!.-))|(?P<g1>(?=.?)))(?P<g2>.{2})"
 full = true
 input = "aa"
@@ -1477,27 +1113,27 @@ input = "a-"
 groups = [[[0, 0]]]
 
 [[test]]
-name = "mandatory_alternation_lookahead_capture_vs_end_anchor_participates_consistently"
+name = "mandatory_union_lookahead_capture_vs_end_anchor_participates_consistently"
 pattern = ".?(?:(?P<g0>(?=-))|$)[^b]+"
 input = "c-b"
 groups = [[[1, 1]]]
 
 [[test]]
-name = "mandatory_alternation_lookahead_capture_vs_end_anchor_participates_consistently_ascii"
+name = "mandatory_union_lookahead_capture_vs_end_anchor_participates_consistently_ascii"
 pattern = ".?(?:(?P<g0>(?=-))|$)[^b]+"
 ascii = true
 input = "c-b"
 groups = [[[1, 1]]]
 
 [[test]]
-name = "mandatory_alternation_lookahead_capture_vs_end_anchor_participates_consistently_javascript"
+name = "mandatory_union_lookahead_capture_vs_end_anchor_participates_consistently_javascript"
 pattern = ".?(?:(?P<g0>(?=-))|$)[^b]+"
 javascript = true
 input = "c-b"
 groups = [[[1, 1]]]
 
 [[test]]
-name = "mandatory_alternation_lookahead_capture_vs_end_anchor_participates_consistently_full"
+name = "mandatory_union_lookahead_capture_vs_end_anchor_participates_consistently_full"
 pattern = ".?(?:(?P<g0>(?=-))|$)[^b]+"
 full = true
 input = "c-b"
@@ -1591,27 +1227,27 @@ input = ":.caba:ac:"
 groups = [[[]]]
 
 [[test]]
-name = "lookahead_only_capture_participates_when_sibling_alternative_never_matches"
+name = "lookahead_only_capture_participates_when_sibling_union_arm_never_matches"
 pattern = "a(?:(?P<g1>x)|(?P<g2>(?=a+)))?."
 input = "aab"
 groups = [[[], [1, 1]]]
 
 [[test]]
-name = "lookahead_only_capture_participates_when_sibling_alternative_never_matches_ascii"
+name = "lookahead_only_capture_participates_when_sibling_union_arm_never_matches_ascii"
 pattern = "a(?:(?P<g1>x)|(?P<g2>(?=a+)))?."
 ascii = true
 input = "aab"
 groups = [[[], [1, 1]]]
 
 [[test]]
-name = "lookahead_only_capture_participates_when_sibling_alternative_never_matches_javascript"
+name = "lookahead_only_capture_participates_when_sibling_union_arm_never_matches_javascript"
 pattern = "a(?:(?P<g1>x)|(?P<g2>(?=a+)))?."
 javascript = true
 input = "aab"
 groups = [[[], [1, 1]]]
 
 [[test]]
-name = "lookahead_only_capture_participates_when_sibling_alternative_never_matches_full"
+name = "lookahead_only_capture_participates_when_sibling_union_arm_never_matches_full"
 pattern = "a(?:(?P<g1>x)|(?P<g2>(?=a+)))?."
 full = true
 input = "aab"
@@ -1915,27 +1551,27 @@ input = "-c:"
 groups = [[[1, 1], [1, 2]]]
 
 [[test]]
-name = "shared_prefix_maximizes_before_alternation_branch_choice"
+name = "shared_prefix_maximizes_before_union_branch_choice"
 pattern = ".+(?:(?P<g0>a+.+)|:.*)"
 input = "ba:c"
 groups = [[[]]]
 
 [[test]]
-name = "shared_prefix_maximizes_before_alternation_branch_choice_ascii"
+name = "shared_prefix_maximizes_before_union_branch_choice_ascii"
 pattern = ".+(?:(?P<g0>a+.+)|:.*)"
 ascii = true
 input = "ba:c"
 groups = [[[]]]
 
 [[test]]
-name = "shared_prefix_maximizes_before_alternation_branch_choice_javascript"
+name = "shared_prefix_maximizes_before_union_branch_choice_javascript"
 pattern = ".+(?:(?P<g0>a+.+)|:.*)"
 javascript = true
 input = "ba:c"
 groups = [[[]]]
 
 [[test]]
-name = "shared_prefix_maximizes_before_alternation_branch_choice_full"
+name = "shared_prefix_maximizes_before_union_branch_choice_full"
 pattern = ".+(?:(?P<g0>a+.+)|:.*)"
 full = true
 input = "ba:c"
@@ -2104,27 +1740,27 @@ input = "::ac:b--:ab:-"
 groups = [[[6, 13], [6, 7], [6, 7], []]]
 
 [[test]]
-name = "zero_width_participating_alternative_beats_a_nonparticipating_consuming_sibling"
+name = "zero_width_participating_union_arm_beats_a_nonparticipating_consuming_sibling"
 pattern = "(?:(?P<g0>(?<=x*))|.).+"
 input = "ab"
 groups = [[[0, 0]]]
 
 [[test]]
-name = "zero_width_participating_alternative_beats_a_nonparticipating_consuming_sibling_ascii"
+name = "zero_width_participating_union_arm_beats_a_nonparticipating_consuming_sibling_ascii"
 pattern = "(?:(?P<g0>(?<=x*))|.).+"
 ascii = true
 input = "ab"
 groups = [[[0, 0]]]
 
 [[test]]
-name = "zero_width_participating_alternative_beats_a_nonparticipating_consuming_sibling_javascript"
+name = "zero_width_participating_union_arm_beats_a_nonparticipating_consuming_sibling_javascript"
 pattern = "(?:(?P<g0>(?<=x*))|.).+"
 javascript = true
 input = "ab"
 groups = [[[0, 0]]]
 
 [[test]]
-name = "zero_width_participating_alternative_beats_a_nonparticipating_consuming_sibling_full"
+name = "zero_width_participating_union_arm_beats_a_nonparticipating_consuming_sibling_full"
 pattern = "(?:(?P<g0>(?<=x*))|.).+"
 full = true
 input = "ab"
@@ -2455,27 +2091,27 @@ input = "aa"
 groups = [[[2, 2]]]
 
 [[test]]
-name = "mandatory_alternation_end_lookahead_capture_participates"
+name = "mandatory_union_end_lookahead_capture_participates"
 pattern = ".+(?:.|(?P<g0>(?!.)))"
 input = "aa"
 groups = [[[2, 2]]]
 
 [[test]]
-name = "mandatory_alternation_end_lookahead_capture_participates_ascii"
+name = "mandatory_union_end_lookahead_capture_participates_ascii"
 pattern = ".+(?:.|(?P<g0>(?!.)))"
 ascii = true
 input = "aa"
 groups = [[[2, 2]]]
 
 [[test]]
-name = "mandatory_alternation_end_lookahead_capture_participates_javascript"
+name = "mandatory_union_end_lookahead_capture_participates_javascript"
 pattern = ".+(?:.|(?P<g0>(?!.)))"
 javascript = true
 input = "aa"
 groups = [[[2, 2]]]
 
 [[test]]
-name = "mandatory_alternation_end_lookahead_capture_participates_full"
+name = "mandatory_union_end_lookahead_capture_participates_full"
 pattern = ".+(?:.|(?P<g0>(?!.)))"
 full = true
 input = "aa"
@@ -2941,45 +2577,31 @@ input = "ab"
 groups = [[[]]]
 
 [[test]]
-name = "nullable_body_capture_in_losing_union_arm_participates_as_zero_width"
+name = "nullable_body_capture_in_shorter_union_arm_participates_as_zero_width"
 pattern = "(?P<g0>(?=.{2,2}))(?:a+|(?P<g1>[c]?))"
 input = "a:"
 groups = [[[0, 0], [0, 0]]]
 
 [[test]]
-name = "nullable_body_capture_in_losing_union_arm_participates_as_zero_width_ascii"
+name = "nullable_body_capture_in_shorter_union_arm_participates_as_zero_width_ascii"
 pattern = "(?P<g0>(?=.{2,2}))(?:a+|(?P<g1>[c]?))"
 ascii = true
 input = "a:"
 groups = [[[0, 0], [0, 0]]]
 
 [[test]]
-name = "nullable_body_capture_in_losing_union_arm_participates_as_zero_width_javascript"
+name = "nullable_body_capture_in_shorter_union_arm_participates_as_zero_width_javascript"
 pattern = "(?P<g0>(?=.{2,2}))(?:a+|(?P<g1>[c]?))"
 javascript = true
 input = "a:"
 groups = [[[0, 0], [0, 0]]]
 
 [[test]]
-name = "nullable_body_capture_in_losing_union_arm_participates_as_zero_width_full"
+name = "nullable_body_capture_in_shorter_union_arm_participates_as_zero_width_full"
 pattern = "(?P<g0>(?=.{2,2}))(?:a+|(?P<g1>[c]?))"
 full = true
 input = "a:"
 groups = [[[0, 0], [0, 0]]]
-
-[[test]]
-name = "reentered_optional_parent_clears_stale_child_span"
-pattern = '(?:(?P<g2>(?P<g0>b+)?)|bb){2}c'
-input = "bbc"
-matches = [[0, 3]]
-groups = [[[2, 2], []]]
-
-[[test]]
-name = "stale_child_clears_through_intermediate_union_nesting"
-pattern = '(?:(?P<gp>(?:(?P<g1>x)|y)z)|bb){2}c'
-input = "xzyzc"
-matches = [[0, 5]]
-groups = [[[2, 4], []]]
 
 [[test]]
 name = "strictly_shorter_union_arm_does_not_participate_star_vs_one"
@@ -3004,14 +2626,6 @@ name = "tied_non_dominated_shorter_arms_both_participate_ccc"
 pattern = '(?P<g1>a|c)|(?P<g2>b|c)|(?P<g3>ccc)'
 input = "ccc"
 groups = [[[0, 1], [0, 1], [0, 3]]]
-
-[[test]]
-name = "union_arm_capture_loses_participation_in_bounded_repeat"
-pattern = '(?:(?P<g0>(?![^.b]{2})).{1}|[^.]){1,4}.+'
-ascii = true
-input = "abba.a"
-matches = [[0, 6]]
-groups = [[[3, 3]]]
 
 [[test]]
 name = "optional_capture_with_backtracking_optional_prefix_internal_error"
@@ -3045,14 +2659,7 @@ matches = [[0, 0], [1, 1]]
 groups = [[[0, 0]], [[1, 1]]]
 
 [[test]]
-name = "exact_count_repeat_of_optional_capture_loses_participation"
-pattern = "a(?:(?P<g1>.?)){2}"
-input = "a"
-matches = [[0, 1]]
-groups = [[[1, 1]]]
-
-[[test]]
-name = "exact_count_repeat_of_literal_or_lookahead_alternation_capture_on_literal_arm"
+name = "exact_count_repeat_of_literal_or_lookahead_union_capture_on_literal_arm"
 pattern = '(?:(?P<g0>y)|(?!a)){2}.'
 expect_error = true
 
@@ -3060,21 +2667,6 @@ expect_error = true
 name = "exact_count_repeat_of_capture_with_lookahead_only_arm_rejected"
 pattern = '(?P<g0>(?:y|(?!a))){2}.'
 expect_error = true
-
-[[test]]
-name = "exact_count_repeat_of_capture_with_lookahead_then_literal_arm_compiles"
-pattern = '(?P<g0>(?:y|(?!a)x)){2}'
-compile_only = true
-
-[[test]]
-name = "exact_count_repeat_of_capture_with_lookahead_literal_arm_compiles"
-pattern = '(?:(?P<g0>x)(?:y|(?=z)z)){2}'
-compile_only = true
-
-[[test]]
-name = "bounded_repeat_of_capture_with_lookahead_digit_arm_compiles"
-pattern = '(?P<g0>(?:\w+|(?=\d)\d)){2,3}'
-compile_only = true
 
 [[test]]
 name = "exact_count_repeat_of_capture_with_lookbehind_literal_arm_rejected"
@@ -3091,34 +2683,6 @@ groups = [[[0, 0]]]
 [[test]]
 name = "zero_to_one_repeat_of_captured_neg_lookahead_participates"
 pattern = '(?P<g0>(?!a)){0,1}.'
-input = "b"
-matches = [[0, 1]]
-groups = [[[0, 0]]]
-
-[[test]]
-name = "zero_to_two_repeat_of_captured_neg_lookahead_participates"
-pattern = '(?P<g0>(?!a)){0,2}.'
-input = "b"
-matches = [[0, 1]]
-groups = [[[0, 0]]]
-
-[[test]]
-name = "zero_to_three_repeat_of_captured_neg_lookahead_participates"
-pattern = '(?P<g0>(?!a)){0,3}.'
-input = "b"
-matches = [[0, 1]]
-groups = [[[0, 0]]]
-
-[[test]]
-name = "zero_to_two_repeat_of_captured_literal_or_neg_lookahead_participates"
-pattern = '(?P<g0>(?:y|(?!a))){0,2}.'
-input = "b"
-matches = [[0, 1]]
-groups = [[[0, 0]]]
-
-[[test]]
-name = "one_to_two_repeat_of_captured_literal_or_neg_lookahead_zero_width_iteration"
-pattern = '(?P<g0>(?:y|(?!a))){1,2}.'
 input = "b"
 matches = [[0, 1]]
 groups = [[[0, 0]]]
@@ -3206,3 +2770,235 @@ pattern = "(?P<a>a*)(?P<b>a*)"
 input = "aaa"
 matches = [[0, 3], [3, 3]]
 groups = [[[0, 3], [3, 3]], [[3, 3], [3, 3]]]
+
+[[test]]
+name = "capture_walk_union_arms_same_span_both_participate"
+pattern = "(?P<a>x)|(?P<b>x)"
+input = "x"
+matches = [[0, 1]]
+groups = [[[0, 1], [0, 1]]]
+
+[[test]]
+name = "capture_walk_union_arms_disjoint_groups"
+pattern = "(?P<n>\\d+)|(?P<w>[a-z]+)"
+input = "12 ab"
+matches = [[0, 2], [3, 5]]
+groups = [[[0, 2], []], [[], [3, 5]]]
+
+[[test]]
+name = "capture_union_commutes_dominated_arm_first"
+pattern = "(?P<a>x)|(?P<b>xy)"
+input = "xy"
+matches = [[0, 2]]
+groups = [[[0, 1], [0, 2]]]
+
+[[test]]
+name = "capture_union_commutes_dominated_arm_last"
+pattern = "(?P<b>xy)|(?P<a>x)"
+input = "xy"
+matches = [[0, 2]]
+groups = [[[0, 2], [0, 1]]]
+
+[[test]]
+name = "capture_walk_adjacent_greedy_split_maximizes_leftmost_plus_digits"
+pattern = "(?P<a>[a-z]+[0-9]*)(?P<b>[a-z0-9]*)="
+input = "key5="
+matches = [[0, 5]]
+groups = [[[0, 4], [4, 4]]]
+
+[[test]]
+name = "capture_walk_adjacent_greedy_split_maximizes_leftmost_star"
+pattern = "(?P<a>[a-z]*)(?P<b>[a-z0-9]*)="
+input = "k55="
+matches = [[0, 4]]
+groups = [[[0, 1], [1, 3]]]
+
+[[test]]
+name = "capture_walk_intersection_tagged_side_with_plain_side"
+pattern = "((?P<a>a+)(?P<b>b*))&.*b"
+input = "aab"
+matches = [[0, 3]]
+groups = [[[0, 2], [2, 3]]]
+
+[[test]]
+name = "capture_walk_intersection_with_complement_side"
+pattern = "(?P<a>[a-z]+)&~(aa)"
+input = "aaa"
+matches = [[0, 3]]
+groups = [[[0, 3]]]
+
+[[test]]
+name = "capture_walk_intersection_rejects_extent_outside_plain_side"
+pattern = "c((?P<a>[a-z]+)&~(ab))d"
+input = "cabd"
+matches = []
+
+[[test]]
+name = "capture_walk_intersection_repeated_tagged_body"
+pattern = "(?P<a>(?:ab)+)&.*b"
+input = "abab"
+matches = [[0, 4]]
+groups = [[[0, 4]]]
+
+[[test]]
+name = "capture_walk_intersection_both_sides_tagged"
+pattern = "(?P<a>[a-z]+)&(?P<b>.+x)"
+input = "abx"
+matches = [[0, 3]]
+groups = [[[0, 3], [0, 3]]]
+
+[[test]]
+name = "capture_group_inside_complement_rejected"
+pattern = '~((?P<a>ab))'
+expect_error = true
+
+[[test]]
+name = "capture_group_nested_inside_complement_rejected"
+pattern = '(?P<x>a)~(a(?P<g>b)c)'
+expect_error = true
+
+[[test]]
+name = "capture_walk_intersection_both_sides_tagged_concat"
+pattern = "(?P<a>a+)(?P<b>b*)&(?P<c>a)(?P<d>[ab]*)"
+input = "abx"
+matches = [[0, 2]]
+groups = [[[0, 1], [1, 2], [0, 1], [1, 2]]]
+
+[[test]]
+name = "capture_walk_intersection_both_sides_tagged_union_fills_shorter_run"
+pattern = "((?P<a>a)|(?P<b>ab))&((?P<c>a)|(?P<d>ab))"
+input = "ab"
+matches = [[0, 2]]
+groups = [[[0, 1], [0, 2], [0, 1], [0, 2]]]
+
+[[test]]
+name = "capture_intersection_three_tagged_sides"
+pattern = "(?P<a>a+)&(?P<b>a+)&(?P<c>a+)"
+input = "aa"
+matches = [[0, 2]]
+groups = [[[0, 2], [0, 2], [0, 2]]]
+
+[[test]]
+name = "capture_intersection_nested_tagged"
+pattern = "(?P<a>a+)&((?P<b>a+)&.*)"
+input = "aa"
+matches = [[0, 2]]
+groups = [[[0, 2], [0, 2]]]
+
+[[test]]
+name = "capture_duplicate_name_in_concat_rejected"
+pattern = '(?P<g>a)(?P<g>b)'
+expect_error = true
+
+[[test]]
+name = "capture_duplicate_name_across_union_arms_rejected"
+pattern = '(?P<g>a)|(?<g>b)'
+expect_error = true
+
+[[test]]
+name = "capture_in_bounded_repeat_rejected"
+pattern = '(?P<x>a){2,3}'
+expect_error = true
+
+[[test]]
+name = "capture_in_exact_repeat_rejected"
+pattern = '(?P<x>a){2}'
+expect_error = true
+
+[[test]]
+name = "capture_in_open_repeat_rejected"
+pattern = '(?P<x>a){2,}'
+expect_error = true
+
+[[test]]
+name = "capture_in_star_rejected"
+pattern = '(?P<x>a)*'
+expect_error = true
+
+[[test]]
+name = "capture_in_plus_rejected"
+pattern = '(?P<x>a)+'
+expect_error = true
+
+[[test]]
+name = "capture_nested_in_repeat_rejected"
+pattern = '(?:b(?P<x>a)){2,3}'
+expect_error = true
+
+[[test]]
+name = "union_arm_fill_ignores_conflicting_sibling_run_p1_default_len1"
+pattern = '\-*(?<g0>[^c.])?|(?<g1>.+)|b'
+input = "-"
+groups = [[[], [0, 1]]]
+
+[[test]]
+name = "union_arm_fill_ignores_conflicting_sibling_run_p1_default_len2"
+pattern = '\-*(?<g0>[^c.])?|(?<g1>.+)|b'
+input = "--"
+groups = [[[], [0, 2]]]
+
+[[test]]
+name = "union_arm_fill_ignores_conflicting_sibling_run_p1_ascii_len1"
+pattern = '\-*(?<g0>[^c.])?|(?<g1>.+)|b'
+input = "-"
+groups = [[[], [0, 1]]]
+ascii = true
+
+[[test]]
+name = "union_arm_fill_ignores_conflicting_sibling_run_p1_ascii_len2"
+pattern = '\-*(?<g0>[^c.])?|(?<g1>.+)|b'
+input = "--"
+groups = [[[], [0, 2]]]
+ascii = true
+
+[[test]]
+name = "union_arm_fill_ignores_conflicting_sibling_run_p2_default_len1"
+pattern = '(?<g1>.+)|\-*(?<g0>[^c.])?|b'
+input = "-"
+groups = [[[0, 1], []]]
+
+[[test]]
+name = "union_arm_fill_ignores_conflicting_sibling_run_p2_default_len2"
+pattern = '(?<g1>.+)|\-*(?<g0>[^c.])?|b'
+input = "--"
+groups = [[[0, 2], []]]
+
+[[test]]
+name = "union_arm_fill_ignores_conflicting_sibling_run_p2_ascii_len1"
+pattern = '(?<g1>.+)|\-*(?<g0>[^c.])?|b'
+input = "-"
+groups = [[[0, 1], []]]
+ascii = true
+
+[[test]]
+name = "union_arm_fill_ignores_conflicting_sibling_run_p2_ascii_len2"
+pattern = '(?<g1>.+)|\-*(?<g0>[^c.])?|b'
+input = "--"
+groups = [[[0, 2], []]]
+ascii = true
+
+[[test]]
+name = "union_arm_fill_ignores_conflicting_sibling_run_p3_default_len1"
+pattern = 'b|(?<g1>.+)|\-*(?<g0>[^c.])?'
+input = "-"
+groups = [[[0, 1], []]]
+
+[[test]]
+name = "union_arm_fill_ignores_conflicting_sibling_run_p3_default_len2"
+pattern = 'b|(?<g1>.+)|\-*(?<g0>[^c.])?'
+input = "--"
+groups = [[[0, 2], []]]
+
+[[test]]
+name = "union_arm_fill_ignores_conflicting_sibling_run_p3_ascii_len1"
+pattern = 'b|(?<g1>.+)|\-*(?<g0>[^c.])?'
+input = "-"
+groups = [[[0, 1], []]]
+ascii = true
+
+[[test]]
+name = "union_arm_fill_ignores_conflicting_sibling_run_p3_ascii_len2"
+pattern = 'b|(?<g1>.+)|\-*(?<g0>[^c.])?'
+input = "--"
+groups = [[[0, 2], []]]
+ascii = true

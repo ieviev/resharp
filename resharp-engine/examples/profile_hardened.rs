@@ -60,7 +60,7 @@ fn main() {
         ("capitalized-words", r"[A-Z][a-z]+"),
         ("words-3-8", r"\w{3,8}"),
         ("vowels", r"[aeiou]+"),
-        ("alternation", r"the|and|for|that|with"),
+        ("union", r"the|and|for|that|with"),
         ("ip-like", r"[0-9]{1,3}\.[0-9]{1,3}"),
         ("allcaps", r"[A-Z]{2,}"),
         ("long-words", r"[A-Za-z]{8,13}"),

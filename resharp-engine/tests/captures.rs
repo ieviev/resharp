@@ -79,9 +79,9 @@ fn captures_toml() {
             .captures_all(input)
             .unwrap_or_else(|e| panic!("name={:?}, pattern={:?}, input={:?}: {e:?}", tc.name, tc.pattern, tc.input));
         let caps_list: Vec<resharp::Captures> = if tc.matches.is_some() {
-            all_caps
+            all_caps.iter().collect()
         } else {
-            all_caps.into_iter().take(1).collect()
+            all_caps.iter().take(1).collect()
         };
         assert!(
             !caps_list.is_empty(),
@@ -118,7 +118,8 @@ fn captures_toml() {
 fn bare_group_never_captures_and_never_reserves_an_index_slot() {
     let re = Regex::new(r"(a)(?P<b>x)").unwrap();
     assert_eq!(re.capture_names(), &[None, Some("b".to_string())]);
-    let caps = re.captures_all(b"ax").unwrap().remove(0);
+    let all = re.captures_all(b"ax").unwrap();
+    let caps = all.get(0).unwrap();
     assert_eq!(caps.spans(), &[Some((0, 2)), Some((1, 2))]);
 }
 
@@ -147,7 +148,8 @@ fn capture_index_for_name_resolves_and_rejects() {
 #[test]
 fn capture_names_can_index_into_captures_result() {
     let re = Regex::new(r"(?P<user>[a-z]+)@(?P<host>[a-z.]+)").unwrap();
-    let caps = re.captures_all(b"alice@example.com").unwrap().remove(0);
+    let all = re.captures_all(b"alice@example.com").unwrap();
+    let caps = all.get(0).unwrap();
     let host_idx = re.capture_index_for_name("host").unwrap();
     assert_eq!(caps.get(host_idx), caps.name("host"));
     assert_eq!(caps.name("host"), Some(resharp::Match { start: 6, end: 17 }));
@@ -187,7 +189,7 @@ fn outer_capture_wrapping_lookahead_plus_star_keeps_span_alongside_sibling() {
     let all = re.captures_all(hay).unwrap();
     assert_eq!(all.len(), 1);
     assert_eq!(
-        all[0].spans(),
+        all.get(0).unwrap().spans(),
         &[Some((0, 5)), Some((0, 2)), Some((0, 0)), Some((2, 5)), Some((3, 5))]
     );
 }
@@ -197,7 +199,7 @@ fn anonymous_capture_group_captures_its_span_but_reports_no_name() {
     let re = Regex::new(r"(??[a-z]+)@(?P<host>[a-z.]+)").unwrap();
     assert_eq!(re.capture_names(), &[None, None, Some("host".to_string())]);
     assert_eq!(
-        re.captures_all(b"foo@bar.com").unwrap().remove(0).spans(),
+        re.captures_all(b"foo@bar.com").unwrap().get(0).unwrap().spans(),
         &[Some((0, 11)), Some((0, 3)), Some((4, 11))]
     );
 }
@@ -206,7 +208,7 @@ fn anonymous_capture_group_captures_its_span_but_reports_no_name() {
 fn bare_group_still_does_not_capture_by_default() {
     let re = Regex::new(r"(a)(b)(c)").unwrap();
     assert_eq!(re.capture_names(), &[None]);
-    assert_eq!(re.captures_all(b"abc").unwrap().remove(0).spans(), &[Some((0, 3))]);
+    assert_eq!(re.captures_all(b"abc").unwrap().get(0).unwrap().spans(), &[Some((0, 3))]);
 }
 
 #[test]
@@ -214,7 +216,7 @@ fn bare_non_capturing_group_does_not_consume_an_index_slot() {
     let re = Regex::new(r"(a)(?P<x>b)(c)(?P<y>d)").unwrap();
     assert_eq!(re.capture_names(), &[None, Some("x".to_string()), Some("y".to_string())]);
     assert_eq!(
-        re.captures_all(b"abcd").unwrap().remove(0).spans(),
+        re.captures_all(b"abcd").unwrap().get(0).unwrap().spans(),
         &[Some((0, 4)), Some((1, 2)), Some((3, 4))]
     );
     assert_eq!(re.capture_index_for_name("x"), Some(1));
@@ -237,7 +239,7 @@ fn implicit_captures_option_makes_every_bare_group_capture() {
     let re = Regex::with_options(r"(a)(b)(c)", RegexOptions::default().implicit_captures(true)).unwrap();
     assert_eq!(re.capture_names(), &[None, None, None, None]);
     assert_eq!(
-        re.captures_all(b"abc").unwrap().remove(0).spans(),
+        re.captures_all(b"abc").unwrap().get(0).unwrap().spans(),
         &[Some((0, 3)), Some((0, 1)), Some((1, 2)), Some((2, 3))]
     );
 }
@@ -251,7 +253,7 @@ fn implicit_captures_option_does_not_affect_named_groups() {
     .unwrap();
     assert_eq!(re.capture_names(), &[None, None, Some("mid".to_string()), None]);
     assert_eq!(
-        re.captures_all(b"abc").unwrap().remove(0).spans(),
+        re.captures_all(b"abc").unwrap().get(0).unwrap().spans(),
         &[Some((0, 3)), Some((0, 1)), Some((1, 2)), Some((2, 3))]
     );
 }
@@ -264,7 +266,8 @@ fn more_than_63_unnamed_capture_groups_is_rejected() {
         if n <= 63 {
             let re = res.unwrap();
             let inp = "a".repeat(n);
-            let caps = re.captures_all(inp.as_bytes()).unwrap().remove(0);
+            let all = re.captures_all(inp.as_bytes()).unwrap();
+            let caps = all.get(0).unwrap();
             assert_eq!(caps.get(n), Some(resharp::Match { start: n - 1, end: n }));
         } else {
             assert!(res.is_err(), "{n} groups must be rejected, not silently miscomputed");

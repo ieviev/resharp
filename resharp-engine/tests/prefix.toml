@@ -65,7 +65,7 @@ prefix_rev = ""
 potential_fwd = ""
 
 [[test]]
-name = "alt-neg-la"
+name = "union-neg-la"
 pattern = "EMU-(?!CLAUSE|XREF|ANNEX|INTRO)|DFN"
 prefix_rev = "N;F;D"
 potential_rev = "N;F;D"
@@ -112,7 +112,7 @@ pattern = "^\\d+$"
 name = "claude_user_frustration"
 pattern = "\\b(wtf|wth|ffs|omfg|shit(ty|tiest)?|dumbass|horrible|awful|piss(ed|ing)? off|piece of (shit|crap|junk)|what the (fuck|hell)|fucking? (broken|useless|terrible|awful|horrible)|fuck you|screw (this|you)|so frustrating|this sucks|damn it)\\b"
 prefix_rev = ""
-potential_rev = "[e-hklnps-uy];[acefiklnos-u];[ a-cefhikmortuwy]"
+potential_rev = "[\\x00-/:-@\\[-\\^`\\{-\\xBF];[e-hklnps-uy\\x80-\\xC3\\xCB\\xCD-\\xCF\\xD2\\xD4-\\xD9\\xDB-\\xDF];[ace-ikln-ps-uy\\x80-\\xBF\\xE0-\\xEF];[ a-ce-ik-pr-uwy\\xF0-\\xF7]"
 potential_fwd = "[adfhopstw];[acfhimotuw];[ acefhimrs]"
 
 [[test]]
@@ -169,7 +169,7 @@ pattern = "hello"
 prefix_rev = "o;l;l;e;h"
 
 [[test]]
-name = "potential_start_alternation"
+name = "potential_start_union"
 pattern = "Tom|Sawyer|Huckleberry|Finn"
 potential_rev = "[mnry];[enor];[Tiry]"
 
@@ -214,7 +214,7 @@ pattern = "(?<=\\s)[A-Z][a-z]+(?=\\s)"
 potential_rev = "[\\t-\\r ];[a-z];[A-Za-z];[\\t-\\r A-Za-z]"
 
 [[test]]
-name = "potential_start_rev_alternation_with_lookahead"
+name = "potential_start_rev_union_with_lookahead"
 pattern = "(?<=\\s)(Tom|Sawyer|Finn)(?=\\s)"
 potential_rev = "[\\t-\\r ];[mnr];[eno];[Tiy];[\\t-\\r Fw]"
 
@@ -224,7 +224,7 @@ pattern = "[0-9]+"
 potential_rev = "[0-9]"
 
 [[test]]
-name = "wb_fwd_prefix_alternation"
+name = "wb_fwd_prefix_union"
 pattern = "\\b(4a|5b|6c)"
 potential_fwd = "[4-6];[a-c]"
 
@@ -247,7 +247,7 @@ prefix_rev = "g;.;."
 name = "word_boundary_the"
 pattern = "\\bthe\\b"
 prefix_rev = ""
-potential_rev = "e;h;t"
+potential_rev = "[\\x00-/:-@\\[-\\^`\\{-\\xBF];[e\\x80-\\xC3\\xCB\\xCD-\\xCF\\xD2\\xD4-\\xD9\\xDB-\\xDF];[eh\\x80-\\xBF\\xE0-\\xEF];[eht\\xF0-\\xF7]"
 
 [[test]]
 name = "smtp_mail_rcpt"
@@ -257,7 +257,7 @@ potential_rev = "[\\t-\\r ];[LT];[IP];[AC];[MR]"
 potential_fwd = "[MR];[AC];[IP];[LT];[\\t-\\r ]"
 
 [[test]]
-name = "neg_la_rev_wb_alt"
+name = "neg_la_rev_wb_union"
 pattern = "2011|TL868|NETTV\\/3.1\\b"
 prefix_rev = ""
 potential_rev = "[18];[16];[08];[2L]"
@@ -320,7 +320,7 @@ pattern = '\$[^ ]+ xml[^> ]+'
 kind = "Convergence"
 
 [[test]]
-name = "leading_alt_anchor_single_byte_literal_convergence"
+name = "leading_union_anchor_single_byte_literal_convergence"
 pattern = '(^|\s+)\+\S+'
 kind = "Convergence"
 conv_literal = "+"

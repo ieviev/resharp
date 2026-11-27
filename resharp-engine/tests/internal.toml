@@ -1,10 +1,10 @@
 [[test]]
-name = "ci_flag_prefix_alternation"
+name = "ci_flag_prefix_union"
 pattern = "(?i)min|max"
 pp = "[Mm]([Ii][Nn]|[Aa][Xx])"
 
 [[test]]
-name = "ci_flag_grouped_alternation"
+name = "ci_flag_grouped_union"
 pattern = "(?i)(min|max)"
 pp = "[Mm]([Ii][Nn]|[Aa][Xx])"
 

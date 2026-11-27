@@ -1,5 +1,5 @@
 description = '''
-anchor, word boundary, character class, quantifier, alternation, and real-world tests.
+anchor, word boundary, character class, quantifier, union, and real-world tests.
 matches = [[start, end]] in utf8 bytes (half-open intervals).
 '''
 
@@ -298,7 +298,7 @@ matches = [[0, 6]]
 
 
 [[test]]
-name = "alt_or_any"
+name = "union_or_any"
 pattern = ".*b|a"
 input = " aaab "
 matches = [[0, 5]]
@@ -353,7 +353,7 @@ input = "1300333444"
 matches = []
 
 [[test]]
-name = "real_large_alternation"
+name = "real_large_union"
 pattern = "[du]{2}|[gu]{2}|[tu]{2}|[ds]{2}|[gs]{2}|[da]{2}|[ga]{2}|[ta]{2}|[dq]{2}|[gq]{2}|[tq]{2}|[DU]{2}|[GU]{2}|[TU]{2}|[DS]{2}|[GS]{2}|[DA]{2}|[GA]{2}|[TA]{2}|[DQ]{2}|[GQ]{2}|[TQ]{2}"
 input = "DU"
 matches = [[0, 2]]
@@ -385,50 +385,50 @@ matches = [[0, 20]]
 
 
 [[test]]
-name = "wb_alt_begin_string_bare"
+name = "wb_union_begin_string_bare"
 pattern = '(?<=\W|\A)11'
 input = "11"
 matches = [[0, 2]]
 
 [[test]]
-name = "wb_alt_begin_string_space"
+name = "wb_union_begin_string_space"
 pattern = '(?<=\W|\A)11'
 input = " 11"
 matches = [[1, 3]]
 
 [[test]]
-name = "wb_alt_end_string_bare"
+name = "wb_union_end_string_bare"
 pattern = '11(?=\W|\z)'
 input = "11"
 matches = [[0, 2]]
 
 [[test]]
-name = "wb_alt_end_string_space"
+name = "wb_union_end_string_space"
 pattern = '11(?=\W|\z)'
 input = "11 "
 matches = [[0, 2]]
 
 
 [[test]]
-name = "wb_alternation_pm"
+name = "wb_union_pm"
 pattern = '(pm\b|p\.m\.|p\b|p m\b|p\. m\.\b|p\.m\b|p\. m\b)'
 input = "p. m"
 matches = [[0, 4]]
 
 [[test]]
-name = "wb_alternation_pm_simple"
+name = "wb_union_pm_simple"
 pattern = '(pm\b|p\.m\.|p\b)'
 input = "p. m"
 matches = [[0, 1]]
 
 [[test]]
-name = "wb_alternation_pm_with_space"
+name = "wb_union_pm_with_space"
 pattern = '(pm\b|p\.m\.|p\b|p m\b)'
 input = "p. m"
 matches = [[0, 1]]
 
 [[test]]
-name = "wb_alternation_a"
+name = "wb_union_a"
 pattern = '(aa|ab|a\b)'
 input = "a c"
 matches = [[0, 1]]
@@ -574,19 +574,19 @@ input = "xxxxx\tyyyyy"
 matches = [[0, 0]]
 
 [[test]]
-name = "fas_begin_alt_a_plus_or_x_foo"
+name = "fas_begin_union_a_plus_or_x_foo"
 pattern = '(?:\Aa+|x)foo'
 input = "aaaaafoo"
 matches = [[0, 8]]
 
 [[test]]
-name = "fas_begin_alt_a_plus_or_x_foo_multi"
+name = "fas_begin_union_a_plus_or_x_foo_multi"
 pattern = '(?:\Aa+|x)foo'
 input = "aaafoo xfoo yfoo"
 matches = [[0, 6], [7, 11]]
 
 [[test]]
-name = "fas_begin_alt_or_x_foo"
+name = "fas_begin_union_or_x_foo"
 pattern = '(?:\A|x)foo'
 input = "foo xfoo yfoo"
 matches = [[0, 3], [4, 8]]
@@ -676,7 +676,7 @@ input = "ababxy"
 matches = [[0, 2], [4, 6]]
 
 [[test]]
-name = "start_anchor_bare_alt"
+name = "start_anchor_bare_union"
 pattern = '\Aab|xy'
 input = "ababxy"
 matches = [[0, 2], [4, 6]]

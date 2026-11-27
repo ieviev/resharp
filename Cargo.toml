@@ -3,7 +3,7 @@ resolver = "2"
 members = ["resharp-algebra", "resharp-engine", "resharp-ffi", "resharp-parser"]
 
 [workspace.package]
-version = "0.8.1"
+version = "0.8.2"
 authors = ["Ian Erik Varatalu"]
 edition = "2021"
 rust-version = "1.70"
@@ -11,8 +11,8 @@ repository = "https://github.com/ieviev/resharp"
 license = "MIT"
 
 [workspace.dependencies]
-resharp = { path = "resharp-engine", version = "0.8.1" }
-resharp-algebra = { path = "resharp-algebra", version = "0.8.1" }
+resharp = { path = "resharp-engine", version = "0.8.2" }
+resharp-algebra = { path = "resharp-algebra", version = "0.8.2" }
 
 [profile.bench]
 opt-level = 3

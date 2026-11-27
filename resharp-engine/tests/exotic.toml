@@ -109,7 +109,7 @@ input = "ab"
 matches = []
 
 [[test]]
-name = "start_end_alt_intersect_dotstar"
+name = "start_end_union_intersect_dotstar"
 pattern = '(^a|b$)&(.*)'
 input = "ax\nxb\n"
 matches = [[0, 1], [4, 5]]
@@ -191,7 +191,7 @@ matches = [[2, 5]]
 
 
 [[test]]
-name = 'anchor_in_alt_intersect_dot_star'
+name = 'anchor_in_union_intersect_dot_star'
 pattern = '(export|^function)&(.*)'
 input = "function foo\nexport bar\n  function baz\nexport qux"
 ascii = true
@@ -266,19 +266,19 @@ matches = []
 
 
 [[test]]
-name = "lb_la_alt_supported_abc"
+name = "lb_la_union_supported_abc"
 pattern = '(?<=a)bc|(?<=xy)bcd'
 input = "abc"
 matches = [[1, 3]]
 
 [[test]]
-name = "lb_la_alt_supported_xybcd"
+name = "lb_la_union_supported_xybcd"
 pattern = '(?<=a)bc|(?<=xy)bcd'
 input = "xybcd"
 matches = [[2, 5]]
 
 [[test]]
-name = "lb_la_alt_supported_zbcd"
+name = "lb_la_union_supported_zbcd"
 pattern = '(?<=a)bc|(?<=xy)bcd'
 input = "zbcd"
 matches = []
@@ -504,10 +504,10 @@ vs_regex = true
 matches = [[1, 2], [4, 5]]
 
 [[test]]
-name = "alt_embedded_line_anchor_caret"
+name = "union_embedded_line_anchor_caret"
 pattern = '^.*(a|^b)'
 expect_error = true
-reason = "alternation embeds ^ inside; would cross newline"
+reason = "union embeds ^ inside; would cross newline"
 
 [[test]]
 name = "wb_or_dash_word_dash0"
@@ -516,26 +516,26 @@ input = "xxxxx-0yyyyy"
 matches = [[0, 1], [5, 7]]
 
 [[test]]
-name = "center_lookbehind_alt_after_literal"
+name = "center_lookbehind_union_after_literal"
 pattern = 'ab((?<=x)|y)'
 expect_error = true
 reason = "lookbehind in center of concat"
 
 [[test]]
-name = "reverse_center_lookbehind_from_lookahead_alt_star"
+name = "reverse_center_lookbehind_from_lookahead_union_star"
 pattern = '(?:(?=b)|-)b*b(?!b)'
 input = "bb-bb"
 matches = [[0, 2], [2, 5]]
 supported = true
 
 [[test]]
-name = "lookbehind_lookahead_alt_neg_lookahead_no_fwd_end"
+name = "lookbehind_lookahead_union_neg_lookahead_no_fwd_end"
 pattern = '((?<!b)(?=b)|-)b(?!b)'
 expect_error = true
 reason = "lookbehind in center of concat"
 
 [[test]]
-name = "lookahead_fused_alt_of_different_lengths_in_optional_with_surrounding_stars"
+name = "lookahead_fused_union_of_different_lengths_in_optional_with_surrounding_stars"
 pattern = '((?=(x|yy))x)? *\z'
 input = "xx"
 matches = [[1, 2], [2, 2]]

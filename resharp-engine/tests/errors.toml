@@ -97,7 +97,7 @@ expect_error = true
 reason = "union branch with lookahead under star"
 
 [[test]]
-name = "neg_la_dot_star_alt_prefix"
+name = "neg_la_dot_star_union_prefix"
 pattern = 'QQQ|^((?!ab).)*$'
 expect_error = true
 reason = "union branch with lookahead under star"
@@ -237,53 +237,53 @@ expect_error = true
 reason = "UnsupportedPattern"
 
 [[test]]
-name = "exact_repeat_of_literal_or_lookbehind_alternation"
+name = "exact_repeat_of_literal_or_lookbehind_union"
 pattern = '(?:b|(?<=(?:-|:))){2}c'
 ascii = true
 expect_error = true
-reason = "UnsupportedPattern: repeat unrolling duplicates a lookbehind alternation"
+reason = "UnsupportedPattern: repeat unrolling duplicates a lookbehind union"
 
 [[test]]
-name = "two_two_repeat_of_literal_or_lookbehind_alternation"
+name = "two_two_repeat_of_literal_or_lookbehind_union"
 pattern = '(?:b|(?<=(?:-|:))){2,2}c'
 ascii = true
 expect_error = true
-reason = "UnsupportedPattern: repeat unrolling duplicates a lookbehind alternation"
+reason = "UnsupportedPattern: repeat unrolling duplicates a lookbehind union"
 
 [[test]]
-name = "two_three_repeat_of_literal_or_lookbehind_alternation"
+name = "two_three_repeat_of_literal_or_lookbehind_union"
 pattern = '(?:b|(?<=(?:-|:))){2,3}c'
 ascii = true
 expect_error = true
-reason = "UnsupportedPattern: repeat unrolling duplicates a lookbehind alternation"
+reason = "UnsupportedPattern: repeat unrolling duplicates a lookbehind union"
 
 [[test]]
-name = "exact_repeat_of_literal_or_single_byte_lookbehind_alternation"
+name = "exact_repeat_of_literal_or_single_byte_lookbehind_union"
 pattern = '(?:b|(?<=-)){2}c'
 ascii = true
 expect_error = true
-reason = "UnsupportedPattern: repeat unrolling duplicates a lookbehind alternation"
+reason = "UnsupportedPattern: repeat unrolling duplicates a lookbehind union"
 
 [[test]]
-name = "exact_repeat_of_literal_or_captured_lookahead_alternation"
+name = "exact_repeat_of_literal_or_captured_lookahead_union"
 pattern = '(?:y|(?P<g0>(?!a))){2}.'
 ascii = true
 expect_error = true
-reason = "UnsupportedPattern: repeat unrolling duplicates a captured lookahead alternation"
+reason = "UnsupportedPattern: repeat unrolling duplicates a captured lookahead union"
 
 [[test]]
-name = "bounded_repeat_of_literal_or_captured_lookahead_alternation"
+name = "bounded_repeat_of_literal_or_captured_lookahead_union"
 pattern = '(?:y|(?P<g0>(?!a))){2,3}.'
 ascii = true
 expect_error = true
-reason = "UnsupportedPattern: repeat unrolling duplicates a captured lookahead alternation"
+reason = "UnsupportedPattern: repeat unrolling duplicates a captured lookahead union"
 
 [[test]]
 name = "repeat_of_captured_union_wrapping_literal_or_lookahead"
 pattern = '(?P<g0>(?:y|(?!a))){2}.'
 ascii = true
 expect_error = true
-reason = "UnsupportedPattern: repeat unrolling duplicates a captured lookahead alternation"
+reason = "UnsupportedPattern: repeat unrolling duplicates a captured lookahead union"
 
 [[test]]
 name = "lookbehind_in_repeated_consuming_body_1"

@@ -220,7 +220,7 @@ fn synthesize_inter_constraint(b: &mut RegexBuilder, init: NodeId) -> Option<Nod
 pub(crate) fn rev_boundary_shape(
     b: &mut RegexBuilder,
     rev_start: NodeId,
-) -> Option<(NodeId, TSetId, NodeId)> {
+) -> Option<(NodeId, Option<TSetId>, NodeId)> {
     let stripped = if rev_start.is_concat(b) && rev_start.left(b) == NodeId::TS {
         rev_start.right(b)
     } else {
@@ -240,12 +240,11 @@ pub(crate) fn rev_boundary_shape(
         return None;
     }
     let pred = inner.right(b);
-    if !pred.is_pred(b) {
-        return None;
-    }
-    let cc = pred.pred_tset(b);
-    let boundary = b.solver().not_id(cc);
-    if boundary == TSetId::EMPTY {
+    let boundary = pred.is_pred(b).then(|| {
+        let cc = pred.pred_tset(b);
+        b.solver().not_id(cc)
+    });
+    if boundary == Some(TSetId::EMPTY) {
         return None;
     }
     Some((rc, boundary, tail))
@@ -255,7 +254,7 @@ fn calc_rev_boundary_prefix(
     b: &mut RegexBuilder,
     rev_start: NodeId,
 ) -> Result<Option<Vec<TSetId>>, crate::Error> {
-    let Some((_, boundary, tail)) = rev_boundary_shape(b, rev_start) else {
+    let Some((_, Some(boundary), tail)) = rev_boundary_shape(b, rev_start) else {
         return Ok(None);
     };
     let tail_sets = calc_potential_start(b, tail, 16, 64, false)?;
@@ -359,6 +358,12 @@ struct RevSets {
 
 pub(crate) fn rev_stripped(b: &mut RegexBuilder, rev_start: NodeId) -> NodeId {
     let n = b.prune_begin(rev_start);
+    if n == NodeId::BOT {
+        if let Some(p) = b.rev_prefix_no_begin(rev_start) {
+            let pn = b.prune_begin(p);
+            return b.strip_prefix_safe(pn);
+        }
+    }
     b.strip_prefix_safe(n)
 }
 
@@ -559,8 +564,6 @@ fn classify_body_shape(
         _ => NodeShape::Bounded,
     }
 }
-#[cfg(feature = "convergence_prefix")]
-const CONV_PENALTY: u64 = 8;
 #[cfg(feature = "convergence_prefix")]
 const CONV_WIDE_LOOP_BYTES: u32 = 128;
 #[cfg(feature = "convergence_prefix")]
@@ -944,10 +947,16 @@ pub(crate) fn build_rev_prefix_search(
         .iter()
         .filter(|&&f| f <= TEDDY_WEAK_POSITION_FREQ)
         .count();
-    if narrow < 2 && rarest_freq_sum > memchr_max {
+    let combined_freq: u128 = freq_sums.iter().map(|&f| f as u128).product();
+    let effective_freq = combined_freq / (TOTAL_BYTE_FREQ as u128).pow(num_simd as u32 - 1);
+    let literal_bytes = byte_sets_raw[tail_offset..tail_offset + num_simd]
+        .iter()
+        .filter(|bs| bs.len() == 1)
+        .count();
+    let rare_literal = literal_bytes >= 2 && effective_freq <= memchr_max as u128;
+    if narrow < 2 && rarest_freq_sum > memchr_max && !rare_literal {
         return None;
     }
-    let combined_freq: u128 = freq_sums.iter().map(|&f| f as u128).product();
     let threshold: u128 = 12 * (TOTAL_BYTE_FREQ as u128).pow(num_simd as u32) / 256;
     if combined_freq > threshold {
         return None;
@@ -1054,23 +1063,17 @@ pub(crate) fn select_prefix(
     #[cfg(not(feature = "convergence_prefix"))]
     let _ = (selected_cost, rev_stripped);
     #[cfg(feature = "convergence_prefix")]
-    if let Some((conv_kind, conv_skip, conv_node, b_node, conv_cost)) =
-        try_convergence_prefix(b, node, rev_stripped, force_convergence)?
-    {
-        let penalty = if matches!(kind, Some(PrefixKind::PotentialStart)) {
-            1
-        } else {
-            CONV_PENALTY
-        };
-        if force_convergence
-            || kind.is_none()
-            || conv_cost.saturating_mul(penalty) < selected_cost
+    if force_convergence || matches!(kind, None | Some(PrefixKind::PotentialStart)) {
+        if let Some((conv_kind, conv_skip, conv_node, b_node, conv_cost)) =
+            try_convergence_prefix(b, node, rev_stripped, force_convergence)?
         {
-            return Ok((
-                Some(conv_kind),
-                Some((conv_skip, Some(conv_node), Some(b_node))),
-                None,
-            ));
+            if force_convergence || kind.is_none() || conv_cost < selected_cost {
+                return Ok((
+                    Some(conv_kind),
+                    Some((conv_skip, Some(conv_node), Some(b_node))),
+                    None,
+                ));
+            }
         }
     }
     let _ = max_cap;
@@ -1331,6 +1334,55 @@ fn conv_run_boundary_ambiguous(
 }
 
 #[cfg(feature = "convergence_prefix")]
+const CONV_FIXPOINT_STEPS: usize = 8;
+
+#[cfg(feature = "convergence_prefix")]
+const CONV_FIXPOINT_FRONTIER_MAX: usize = 1024;
+
+#[cfg(feature = "convergence_prefix")]
+fn conv_context_resolved(b: &RegexBuilder, n: NodeId) -> bool {
+    if n == NodeId::BOT {
+        return true;
+    }
+    if !n.is_lookahead(b) {
+        return b.get_min_max_length(n) == (0, 0) && b.max_lookahead_body_len(n) == 0;
+    }
+    let body = n.left(b);
+    let trivial = body == NodeId::EPS
+        || (body.is_concat(b) && body.left(b) == NodeId::TS && body.right(b) == NodeId::END);
+    trivial && conv_context_resolved(b, n.right(b))
+}
+
+#[cfg(feature = "convergence_prefix")]
+fn conv_context_fixpoint(b: &mut RegexBuilder, node: NodeId) -> bool {
+    use resharp_algebra::nulls::Nullability;
+    let mut frontier = vec![node];
+    for _ in 0..CONV_FIXPOINT_STEPS {
+        let mut next: std::collections::HashSet<NodeId> = std::collections::HashSet::new();
+        for n in frontier {
+            if conv_context_resolved(b, n) {
+                continue;
+            }
+            let Ok(d) = b.der(n, Nullability::CENTER) else {
+                return false;
+            };
+            let mut stack = vec![(d, TSetId::FULL)];
+            b.iter_sat(&mut stack, &mut |_, leaf, _| {
+                next.insert(leaf);
+            });
+        }
+        if next.is_empty() {
+            return true;
+        }
+        if next.len() > CONV_FIXPOINT_FRONTIER_MAX {
+            return false;
+        }
+        frontier = next.into_iter().collect();
+    }
+    false
+}
+
+#[cfg(feature = "convergence_prefix")]
 fn try_convergence_prefix(
     b: &mut RegexBuilder,
     fwd_node: NodeId,
@@ -1354,6 +1406,11 @@ fn try_convergence_prefix(
     };
     let Some(b_node) = convergence_right_node(b, fwd_node, &run) else {
         return Ok(None);
+    };
+    let b_node = if b.get_min_max_length(b_node) == (0, 0) && !b_node.contains_lookaround(b) {
+        NodeId::EPS
+    } else {
+        b_node
     };
     let (b_min, b_max) = b.get_min_max_length(b_node);
     if b_max == u32::MAX {
@@ -1390,7 +1447,14 @@ fn try_convergence_prefix(
     }
     let b_potential = calc_potential_start(b, b_node, 16, 64, false)?;
     let b_shape = classify_body_shape(b, b_node, &b_potential);
-    if !force && !matches!(b_shape, NodeShape::TrailingStar) {
+    let bounded_context = b_max == 0
+        && b_node.contains_lookaround(b)
+        && conv_context_fixpoint(b, b_node);
+    if !force
+        && b_node != NodeId::EPS
+        && !bounded_context
+        && !matches!(b_shape, NodeShape::TrailingStar)
+    {
         return Ok(None);
     }
     let conv_cost = scan_cost(b, &run, Direction::Fwd, b_shape);

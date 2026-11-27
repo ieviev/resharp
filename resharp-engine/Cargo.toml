@@ -16,7 +16,7 @@ readme = "../README.md"
 doctest = false
 
 [features]
-default = ["unicode-props"]
+default = ["unicode-props", "convergence_prefix"]
 unicode-props = ["resharp-parser/unicode-props"]
 unicode-case = ["resharp-parser/unicode-case"]
 unicode-gencat = ["resharp-parser/unicode-gencat"]
@@ -31,7 +31,6 @@ debug = ["resharp-algebra/debug"]
 diag = []
 wide_state = []
 precompile-tests = []
-# disabled till certain it wont cause blowup
 convergence_prefix = []
 # unstable public API: Regex::captures_all / Captures / capture_names
 experimental_capture_groups = []
@@ -42,7 +41,7 @@ pcre2-bench = ["dep:pcre2"]
 
 [dependencies]
 resharp-algebra.workspace = true
-resharp-parser = { path = "../resharp-parser", version = "0.8.1", default-features = false }
+resharp-parser = { path = "../resharp-parser", version = "0.8.2", default-features = false }
 rustc-hash = "2"
 serde = { version = "1", features = ["derive"], optional = true }
 bincode = { version = "1", optional = true }
