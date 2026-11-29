@@ -13,7 +13,12 @@ pub(crate) unsafe fn neon_movemask(v: uint8x16_t) -> u16 {
 }
 
 #[inline(always)]
-unsafe fn teddy_lane(vlo: uint8x16_t, vhi: uint8x16_t, c: uint8x16_t, nib: uint8x16_t) -> uint8x16_t {
+unsafe fn teddy_lane(
+    vlo: uint8x16_t,
+    vhi: uint8x16_t,
+    c: uint8x16_t,
+    nib: uint8x16_t,
+) -> uint8x16_t {
     let t = vandq_u8(
         vqtbl1q_u8(vlo, vandq_u8(c, nib)),
         vqtbl1q_u8(vhi, vshrq_n_u8(c, 4)),

@@ -40,15 +40,25 @@ fn captures_toml() {
     let file: CapturesFile = toml::from_str(&content).unwrap();
     let mut seen = std::collections::HashSet::new();
     for tc in &file.test {
-        assert!(seen.insert(tc.name.as_str()), "duplicate case name {:?}", tc.name);
+        assert!(
+            seen.insert(tc.name.as_str()),
+            "duplicate case name {:?}",
+            tc.name
+        );
         if tc.ignore {
             continue;
         }
         let re = match Regex::with_options(&tc.pattern, case_options(tc)) {
             Err(_) if tc.expect_error => continue,
-            Err(e) => panic!("name={:?}, pattern={:?}: compile error: {}", tc.name, tc.pattern, e),
+            Err(e) => panic!(
+                "name={:?}, pattern={:?}: compile error: {}",
+                tc.name, tc.pattern, e
+            ),
             Ok(_) if tc.expect_error => {
-                panic!("name={:?}, pattern={:?}: expected error but compiled Ok", tc.name, tc.pattern)
+                panic!(
+                    "name={:?}, pattern={:?}: expected error but compiled Ok",
+                    tc.name, tc.pattern
+                )
             }
             Ok(re) => re,
         };
@@ -75,9 +85,12 @@ fn captures_toml() {
             );
         }
         let Some(groups) = &tc.groups else { continue };
-        let all_caps = re
-            .captures_all(input)
-            .unwrap_or_else(|e| panic!("name={:?}, pattern={:?}, input={:?}: {e:?}", tc.name, tc.pattern, tc.input));
+        let all_caps = re.captures_all(input).unwrap_or_else(|e| {
+            panic!(
+                "name={:?}, pattern={:?}, input={:?}: {e:?}",
+                tc.name, tc.pattern, tc.input
+            )
+        });
         let caps_list: Vec<resharp::Captures> = if tc.matches.is_some() {
             all_caps.iter().collect()
         } else {
@@ -152,7 +165,10 @@ fn capture_names_can_index_into_captures_result() {
     let caps = all.get(0).unwrap();
     let host_idx = re.capture_index_for_name("host").unwrap();
     assert_eq!(caps.get(host_idx), caps.name("host"));
-    assert_eq!(caps.name("host"), Some(resharp::Match { start: 6, end: 17 }));
+    assert_eq!(
+        caps.name("host"),
+        Some(resharp::Match { start: 6, end: 17 })
+    );
 }
 
 #[test]
@@ -190,7 +206,13 @@ fn outer_capture_wrapping_lookahead_plus_star_keeps_span_alongside_sibling() {
     assert_eq!(all.len(), 1);
     assert_eq!(
         all.get(0).unwrap().spans(),
-        &[Some((0, 5)), Some((0, 2)), Some((0, 0)), Some((2, 5)), Some((3, 5))]
+        &[
+            Some((0, 5)),
+            Some((0, 2)),
+            Some((0, 0)),
+            Some((2, 5)),
+            Some((3, 5))
+        ]
     );
 }
 
@@ -199,7 +221,11 @@ fn anonymous_capture_group_captures_its_span_but_reports_no_name() {
     let re = Regex::new(r"(??[a-z]+)@(?P<host>[a-z.]+)").unwrap();
     assert_eq!(re.capture_names(), &[None, None, Some("host".to_string())]);
     assert_eq!(
-        re.captures_all(b"foo@bar.com").unwrap().get(0).unwrap().spans(),
+        re.captures_all(b"foo@bar.com")
+            .unwrap()
+            .get(0)
+            .unwrap()
+            .spans(),
         &[Some((0, 11)), Some((0, 3)), Some((4, 11))]
     );
 }
@@ -208,13 +234,19 @@ fn anonymous_capture_group_captures_its_span_but_reports_no_name() {
 fn bare_group_still_does_not_capture_by_default() {
     let re = Regex::new(r"(a)(b)(c)").unwrap();
     assert_eq!(re.capture_names(), &[None]);
-    assert_eq!(re.captures_all(b"abc").unwrap().get(0).unwrap().spans(), &[Some((0, 3))]);
+    assert_eq!(
+        re.captures_all(b"abc").unwrap().get(0).unwrap().spans(),
+        &[Some((0, 3))]
+    );
 }
 
 #[test]
 fn bare_non_capturing_group_does_not_consume_an_index_slot() {
     let re = Regex::new(r"(a)(?P<x>b)(c)(?P<y>d)").unwrap();
-    assert_eq!(re.capture_names(), &[None, Some("x".to_string()), Some("y".to_string())]);
+    assert_eq!(
+        re.capture_names(),
+        &[None, Some("x".to_string()), Some("y".to_string())]
+    );
     assert_eq!(
         re.captures_all(b"abcd").unwrap().get(0).unwrap().spans(),
         &[Some((0, 4)), Some((1, 2)), Some((3, 4))]
@@ -236,7 +268,11 @@ fn bare_group_matches_noncapturing_group_for_index_purposes() {
 
 #[test]
 fn implicit_captures_option_makes_every_bare_group_capture() {
-    let re = Regex::with_options(r"(a)(b)(c)", RegexOptions::default().implicit_captures(true)).unwrap();
+    let re = Regex::with_options(
+        r"(a)(b)(c)",
+        RegexOptions::default().implicit_captures(true),
+    )
+    .unwrap();
     assert_eq!(re.capture_names(), &[None, None, None, None]);
     assert_eq!(
         re.captures_all(b"abc").unwrap().get(0).unwrap().spans(),
@@ -251,7 +287,10 @@ fn implicit_captures_option_does_not_affect_named_groups() {
         RegexOptions::default().implicit_captures(true),
     )
     .unwrap();
-    assert_eq!(re.capture_names(), &[None, None, Some("mid".to_string()), None]);
+    assert_eq!(
+        re.capture_names(),
+        &[None, None, Some("mid".to_string()), None]
+    );
     assert_eq!(
         re.captures_all(b"abc").unwrap().get(0).unwrap().spans(),
         &[Some((0, 3)), Some((0, 1)), Some((1, 2)), Some((2, 3))]
@@ -268,9 +307,18 @@ fn more_than_63_unnamed_capture_groups_is_rejected() {
             let inp = "a".repeat(n);
             let all = re.captures_all(inp.as_bytes()).unwrap();
             let caps = all.get(0).unwrap();
-            assert_eq!(caps.get(n), Some(resharp::Match { start: n - 1, end: n }));
+            assert_eq!(
+                caps.get(n),
+                Some(resharp::Match {
+                    start: n - 1,
+                    end: n
+                })
+            );
         } else {
-            assert!(res.is_err(), "{n} groups must be rejected, not silently miscomputed");
+            assert!(
+                res.is_err(),
+                "{n} groups must be rejected, not silently miscomputed"
+            );
         }
     }
 }

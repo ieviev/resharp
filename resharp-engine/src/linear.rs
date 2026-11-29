@@ -1,10 +1,10 @@
 use resharp_algebra::nulls::{
-    EID_ALWAYS0, EID_BEGIN0, EID_CENTER0, EID_END0, EID_NONE, Nullability, StartPositions,
+    Nullability, StartPositions, EID_ALWAYS0, EID_BEGIN0, EID_CENTER0, EID_END0, EID_NONE,
 };
 use resharp_algebra::RegexBuilder;
 use rustc_hash::FxHashMap;
 
-use crate::ldfa::{context_at, DFA_DEAD, DFA_INITIAL, LDFA, Sid};
+use crate::ldfa::{context_at, Sid, DFA_DEAD, DFA_INITIAL, LDFA};
 use crate::{Error, Match};
 
 const NOT_NULLABLE: u32 = u32::MAX;
@@ -56,7 +56,11 @@ fn best_rel(ldfa: &LDFA, sid: Sid, ctx: Nullability) -> u32 {
                 .map_or(NOT_NULLABLE, |n| n.rel)
         }
     };
-    if hit { 0 } else { NOT_NULLABLE }
+    if hit {
+        0
+    } else {
+        NOT_NULLABLE
+    }
 }
 
 impl Linear {
@@ -107,7 +111,8 @@ impl Linear {
         let id = self.sets.len() as u32;
         self.sets.push(set.clone());
         self.set_map.insert(set, id);
-        self.act_tab.resize((id as usize + 1) * 2 * self.stride, MISSING);
+        self.act_tab
+            .resize((id as usize + 1) * 2 * self.stride, MISSING);
         Ok(id)
     }
 
@@ -133,13 +138,22 @@ impl Linear {
         next.sort_unstable();
         next.dedup();
         let slot = |t: Sid| -> u16 {
-            if t > DFA_DEAD { next.binary_search(&t).unwrap() as u16 } else { DIED }
+            if t > DFA_DEAD {
+                next.binary_search(&t).unwrap() as u16
+            } else {
+                DIED
+            }
         };
         let map: Box<[u16]> = targets.iter().map(|&t| slot(t)).collect();
         let spawn = spawn.map_or(DIED, slot);
         let next = self.register(ldfa, next.into_boxed_slice())?;
         let id = self.actions.len() as u32;
-        self.actions.push(Action { from, next, map, spawn });
+        self.actions.push(Action {
+            from,
+            next,
+            map,
+            spawn,
+        });
         self.memo.push((MISSING, MISSING));
         Ok(id)
     }
@@ -158,7 +172,11 @@ impl Linear {
         if cached != MISSING {
             return Ok(cached);
         }
-        let s = if spawn { Some(ldfa.lazy_transition(b, DFA_INITIAL, mt)?) } else { None };
+        let s = if spawn {
+            Some(ldfa.lazy_transition(b, DFA_INITIAL, mt)?)
+        } else {
+            None
+        };
         let id = self.compute_action(b, ldfa, from, mt, s)?;
         self.act_tab[idx] = id;
         Ok(id)
@@ -296,8 +314,16 @@ impl LDFA {
         }
         let all = ALWAYS_NULLABLE.then_some(len);
         let runs = nulls.runs();
-        let mut fwd = Starts { runs, ri: runs.len(), all };
-        let mut starts = Starts { runs, ri: runs.len(), all };
+        let mut fwd = Starts {
+            runs,
+            ri: runs.len(),
+            all,
+        };
+        let mut starts = Starts {
+            runs,
+            ri: runs.len(),
+            all,
+        };
         let mut buf = std::mem::take(&mut lin.buf);
         let mut next = 0usize;
         let mut cur = fwd.first_ge(0);
@@ -344,13 +370,20 @@ impl LDFA {
                     let mut j = a.spawn;
                     let mut p = start + 1;
                     while j != DIED {
-                        let (e_act, e_live) =
-                            if p == hi { (MISSING, end_live) } else { lin.entries[buf[p - lo] as usize] };
+                        let (e_act, e_live) = if p == hi {
+                            (MISSING, end_live)
+                        } else {
+                            lin.entries[buf[p - lo] as usize]
+                        };
                         if !lin.has(e_live, j) {
                             break;
                         }
                         let sid = lin.sets[a.next as usize][j as usize] as usize;
-                        let rel = if p == len { lin.end_rel[sid] } else { lin.center_rel[sid] };
+                        let rel = if p == len {
+                            lin.end_rel[sid]
+                        } else {
+                            lin.center_rel[sid]
+                        };
                         if rel != NOT_NULLABLE {
                             let e = p - rel as usize;
                             if best == NO_END || e > best {
@@ -365,7 +398,10 @@ impl LDFA {
                         p += 1;
                     }
                 }
-                debug_assert!(!ALWAYS_NULLABLE || best != NO_END, "always-nullable pattern has no end at {start}");
+                debug_assert!(
+                    !ALWAYS_NULLABLE || best != NO_END,
+                    "always-nullable pattern has no end at {start}"
+                );
                 if best != NO_END {
                     matches.push(Match { start, end: best });
                     next = if best > start { best } else { start + 1 };

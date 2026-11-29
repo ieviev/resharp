@@ -2,7 +2,11 @@ use resharp_algebra::{Kind, NodeId, RegexBuilder, ResharpError};
 use std::collections::HashMap;
 use std::collections::HashSet;
 
-fn tag_bits(b: &RegexBuilder, node: NodeId, memo: &mut HashMap<NodeId, u128>) -> Result<u128, ResharpError> {
+fn tag_bits(
+    b: &RegexBuilder,
+    node: NodeId,
+    memo: &mut HashMap<NodeId, u128>,
+) -> Result<u128, ResharpError> {
     if let Some(&v) = memo.get(&node) {
         return Ok(v);
     }
@@ -14,9 +18,18 @@ fn tag_bits(b: &RegexBuilder, node: NodeId, memo: &mut HashMap<NodeId, u128>) ->
             }
             1u128 << t
         }
-        Kind::Union | Kind::Concat | Kind::Inter | Kind::Lookahead | Kind::Lookbehind | Kind::Ordered => {
+        Kind::Union
+        | Kind::Concat
+        | Kind::Inter
+        | Kind::Lookahead
+        | Kind::Lookbehind
+        | Kind::Ordered => {
             let r = node.right(b);
-            let rv = if r == NodeId::MISSING { 0 } else { tag_bits(b, r, memo)? };
+            let rv = if r == NodeId::MISSING {
+                0
+            } else {
+                tag_bits(b, r, memo)?
+            };
             tag_bits(b, node.left(b), memo)? | rv
         }
         Kind::Star | Kind::Compl => tag_bits(b, node.left(b), memo)?,
@@ -61,7 +74,12 @@ fn split_pair_union(b: &RegexBuilder, root: NodeId) -> Result<Option<NodeId>, Re
             }
         }
         match kind {
-            Kind::Union | Kind::Concat | Kind::Inter | Kind::Lookahead | Kind::Lookbehind | Kind::Ordered => {
+            Kind::Union
+            | Kind::Concat
+            | Kind::Inter
+            | Kind::Lookahead
+            | Kind::Lookbehind
+            | Kind::Ordered => {
                 stack.push(node.left(b));
                 if r != NodeId::MISSING {
                     stack.push(r);
@@ -130,7 +148,12 @@ fn tag_under_complement(b: &RegexBuilder, root: NodeId) -> Result<bool, ResharpE
                 }
                 stack.push(node.left(b));
             }
-            Kind::Union | Kind::Concat | Kind::Inter | Kind::Lookahead | Kind::Lookbehind | Kind::Ordered => {
+            Kind::Union
+            | Kind::Concat
+            | Kind::Inter
+            | Kind::Lookahead
+            | Kind::Lookbehind
+            | Kind::Ordered => {
                 stack.push(node.left(b));
                 let r = node.right(b);
                 if r != NodeId::MISSING {
@@ -205,7 +228,10 @@ fn accumulate_tag_offsets(
             _ => None,
         };
     }
-    Ok(offsets.into_iter().filter_map(|(tag, off)| off.map(|o| (tag, o))).collect())
+    Ok(offsets
+        .into_iter()
+        .filter_map(|(tag, off)| off.map(|o| (tag, o)))
+        .collect())
 }
 
 pub(crate) fn compute_capture_dispatch(
@@ -226,9 +252,13 @@ pub(crate) fn compute_capture_dispatch(
         let open_tag = 2 * idx;
         let close_tag = 2 * idx + 1;
         let resolved = match (fwd.get(&open_tag), fwd.get(&close_tag)) {
-            (Some(&open), Some(&close)) if close >= open => Some(GroupOffset::FromBegin { open, close }),
+            (Some(&open), Some(&close)) if close >= open => {
+                Some(GroupOffset::FromBegin { open, close })
+            }
             _ => match (bwd.get(&open_tag), bwd.get(&close_tag)) {
-                (Some(&open), Some(&close)) if open >= close => Some(GroupOffset::FromEnd { open, close }),
+                (Some(&open), Some(&close)) if open >= close => {
+                    Some(GroupOffset::FromEnd { open, close })
+                }
                 _ => None,
             },
         };
@@ -279,4 +309,3 @@ pub(crate) fn ensure_captures_supported(
     }
     Ok(())
 }
-

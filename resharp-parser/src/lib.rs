@@ -1663,18 +1663,38 @@ impl<'s> ResharpParser<'s> {
         } else {
             let neighbor_node = self.ast_to_node_id(&asts[neighbor_idx], translator, tb)?;
             let neighbor_node = Self::strip_trailing_lookahead(tb, neighbor_node);
-            let mut neighbor_node = tb
-                .try_elim_lookarounds(neighbor_node)
-                .ok_or_else(|| self.error(self.span(), ast::ErrorKind::Unsupported("`\\b` next to a lookaround it cannot be combined with is not supported")))?;
-            neighbor_node = tb
-                .reverse(neighbor_node)
-                .map_err(|_| self.error(self.span(), ast::ErrorKind::Unsupported("`\\b` next to a lookaround it cannot be combined with is not supported")))?;
-            let rev_word = tb
-                .reverse(word_id)
-                .map_err(|_| self.error(self.span(), ast::ErrorKind::Unsupported("`\\b` next to a lookaround it cannot be combined with is not supported")))?;
-            let rev_not_word = tb
-                .reverse(not_word_id)
-                .map_err(|_| self.error(self.span(), ast::ErrorKind::Unsupported("`\\b` next to a lookaround it cannot be combined with is not supported")))?;
+            let mut neighbor_node = tb.try_elim_lookarounds(neighbor_node).ok_or_else(|| {
+                self.error(
+                    self.span(),
+                    ast::ErrorKind::Unsupported(
+                        "`\\b` next to a lookaround it cannot be combined with is not supported",
+                    ),
+                )
+            })?;
+            neighbor_node = tb.reverse(neighbor_node).map_err(|_| {
+                self.error(
+                    self.span(),
+                    ast::ErrorKind::Unsupported(
+                        "`\\b` next to a lookaround it cannot be combined with is not supported",
+                    ),
+                )
+            })?;
+            let rev_word = tb.reverse(word_id).map_err(|_| {
+                self.error(
+                    self.span(),
+                    ast::ErrorKind::Unsupported(
+                        "`\\b` next to a lookaround it cannot be combined with is not supported",
+                    ),
+                )
+            })?;
+            let rev_not_word = tb.reverse(not_word_id).map_err(|_| {
+                self.error(
+                    self.span(),
+                    ast::ErrorKind::Unsupported(
+                        "`\\b` next to a lookaround it cannot be combined with is not supported",
+                    ),
+                )
+            })?;
             let word_prefix = tb.mk_concat(rev_word, NodeId::TS);
             let non_word_prefix = tb.mk_concat(rev_not_word, NodeId::TS);
             return if tb.subsumes(word_prefix, neighbor_node) == Some(true) {
@@ -1807,7 +1827,12 @@ impl<'s> ResharpParser<'s> {
                 if tb.get_kind(children[k - 1]) == Kind::End
                     && (children[k] == wb || children[k] == non_wb)
                 {
-                    return Err(self.error(self.span(), ast::ErrorKind::Unsupported("`\\b` directly after an end anchor is not supported")));
+                    return Err(self.error(
+                        self.span(),
+                        ast::ErrorKind::Unsupported(
+                            "`\\b` directly after an end anchor is not supported",
+                        ),
+                    ));
                 }
                 Self::classify(tb, children[k - 1], word_suf, non_word_suf)
             };
@@ -2629,14 +2654,20 @@ impl<'s> ResharpParser<'s> {
                 _ => concat.asts.push(self.parse_primitive()?.into_ast()),
             }
             if self.stack_group.borrow().len() > self.max_depth {
-                return Err(self.error(self.span(), ast::ErrorKind::Unsupported("pattern nesting is too deep")));
+                return Err(self.error(
+                    self.span(),
+                    ast::ErrorKind::Unsupported("pattern nesting is too deep"),
+                ));
             }
         }
         let ast = self.pop_group_end(concat)?;
         if expanded_ast_size(&ast, self.expanded_ast_limit) >= self.expanded_ast_limit
             || max_concat_length(&ast) >= self.max_list_len
         {
-            return Err(self.error(*ast.span(), ast::ErrorKind::Unsupported("pattern is too large after expanding repetitions")));
+            return Err(self.error(
+                *ast.span(),
+                ast::ErrorKind::Unsupported("pattern is too large after expanding repetitions"),
+            ));
         }
         Ok(Self::drop_repeated_word_boundaries(ast))
     }
@@ -2644,7 +2675,12 @@ impl<'s> ResharpParser<'s> {
     fn parse(&mut self, tb: &mut TB<'s>) -> Result<NodeId> {
         let ast = self.parse_inner()?;
         if let Err(span) = ensure_lookbehind_at_start(&ast, true) {
-            return Err(self.error(span, ast::ErrorKind::Unsupported("lookbehind is only supported at the start of the pattern or alternative")));
+            return Err(self.error(
+                span,
+                ast::ErrorKind::Unsupported(
+                    "lookbehind is only supported at the start of the pattern or alternative",
+                ),
+            ));
         }
         self.ast_to_node_id(&ast, &mut None, tb)
     }
@@ -2652,7 +2688,12 @@ impl<'s> ResharpParser<'s> {
     fn parse_with_skeleton(&mut self, tb: &mut TB<'s>) -> Result<(NodeId, Option<Skeleton>)> {
         let ast = self.parse_inner()?;
         if let Err(span) = ensure_lookbehind_at_start(&ast, true) {
-            return Err(self.error(span, ast::ErrorKind::Unsupported("lookbehind is only supported at the start of the pattern or alternative")));
+            return Err(self.error(
+                span,
+                ast::ErrorKind::Unsupported(
+                    "lookbehind is only supported at the start of the pattern or alternative",
+                ),
+            ));
         }
         let saved_dot_all = self.dot_all.get();
         let saved_uni = self.uni.get();
@@ -2964,9 +3005,12 @@ impl<'s> ResharpParser<'s> {
                     match element {
                         Ast::Flags(f) => {
                             if f.flags.flag_state(ast::Flag::SwapGreed).is_some() {
-                                return Err(
-                                    self.error(f.span, ast::ErrorKind::Unsupported("the swap-greed flag `(?U)` is not supported"))
-                                );
+                                return Err(self.error(
+                                    f.span,
+                                    ast::ErrorKind::Unsupported(
+                                        "the swap-greed flag `(?U)` is not supported",
+                                    ),
+                                ));
                             }
                             let mut translator_builder = self.default_translator_builder();
                             if let Some(state) = f.flags.flag_state(ast::Flag::CaseInsensitive) {
@@ -3186,7 +3230,10 @@ impl<'s> ResharpParser<'s> {
             ast::RepetitionRange::Bounded(n, m) => *n > self.max_repeat || *m > self.max_repeat,
         };
         if over_limit {
-            return Err(self.error(op_span, ast::ErrorKind::Unsupported("repetition count is too large")));
+            return Err(self.error(
+                op_span,
+                ast::ErrorKind::Unsupported("repetition count is too large"),
+            ));
         }
         concat.asts.push(Ast::repetition(ast::Repetition {
             span: ast.span().with_end(self.pos()),

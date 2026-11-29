@@ -23,48 +23,96 @@ fn missing_contains_dfa_is_rejected() {
     use bincode::Options;
     let re = Regex::new(r"[^:]//+").unwrap();
     assert_eq!(re.find_all_kind_name(), "Dfa");
-    let config = bincode::DefaultOptions::new().with_fixint_encoding().with_little_endian();
+    let config = bincode::DefaultOptions::new()
+        .with_fixint_encoding()
+        .with_little_endian();
     let bytes = re.dump().unwrap();
     let mut dump: resharp::dump::RegexDump = config.deserialize(&bytes).unwrap();
     assert!(dump.is_match_dfa.take().is_some());
     let loaded = Regex::load(&config.serialize(&dump).unwrap()).unwrap();
-    assert!(matches!(loaded.is_match(b"text // comment"), Err(resharp::Error::InternalError("missing is_match DFA"))));
+    assert!(matches!(
+        loaded.is_match(b"text // comment"),
+        Err(resharp::Error::InternalError("missing is_match DFA"))
+    ));
 }
 
 #[test]
 fn minimum_match_length_roundtrip() {
-    roundtrip(r"[0-9a-f]{64}\.json", &["fff.json", &format!("{}.json", "f".repeat(64))]);
+    roundtrip(
+        r"[0-9a-f]{64}\.json",
+        &["fff.json", &format!("{}.json", "f".repeat(64))],
+    );
 }
 
 #[test]
 fn reverse_contains_dfa_roundtrip() {
-    roundtrip(r"[^:]//+", &["text // comment", "https://example", "no comment", "//"]);
+    roundtrip(
+        r"[^:]//+",
+        &["text // comment", "https://example", "no comment", "//"],
+    );
 }
 
 #[test]
 fn begin_anchored_arm_split_roundtrip() {
-    let re = Regex::with_options(r"[ \t]+$|^[ \t]+", resharp::RegexOptions::default().unicode(resharp::UnicodeMode::Ascii).multiline(false)).unwrap();
+    let re = Regex::with_options(
+        r"[ \t]+$|^[ \t]+",
+        resharp::RegexOptions::default()
+            .unicode(resharp::UnicodeMode::Ascii)
+            .multiline(false),
+    )
+    .unwrap();
     let loaded = Regex::load(&re.dump().unwrap()).unwrap();
     for input in ["", "x", " x", "x ", "x y", "\t", "xx  "] {
-        assert_eq!(re.is_match(input.as_bytes()).unwrap(), loaded.is_match(input.as_bytes()).unwrap(), "{input:?}");
+        assert_eq!(
+            re.is_match(input.as_bytes()).unwrap(),
+            loaded.is_match(input.as_bytes()).unwrap(),
+            "{input:?}"
+        );
     }
 }
 
 #[test]
 fn forward_is_match_direction_roundtrip() {
-    let re = Regex::with_options(r"(className|data-[0-9A-Z_a-z]+|style)[ \t]*=[ \t]*\{[^}]{0,3}\{[^}]{0,3}\}[^}]{0,3}\}", resharp::RegexOptions::default().unicode(resharp::UnicodeMode::Ascii).multiline(false)).unwrap();
+    let re = Regex::with_options(
+        r"(className|data-[0-9A-Z_a-z]+|style)[ \t]*=[ \t]*\{[^}]{0,3}\{[^}]{0,3}\}[^}]{0,3}\}",
+        resharp::RegexOptions::default()
+            .unicode(resharp::UnicodeMode::Ascii)
+            .multiline(false),
+    )
+    .unwrap();
     let loaded = Regex::load(&re.dump().unwrap()).unwrap();
-    for input in ["", "x", "className={a{b}c}", "style = { {x} y }", "data-id={{}}", "style={a}"] {
-        assert_eq!(re.is_match(input.as_bytes()).unwrap(), loaded.is_match(input.as_bytes()).unwrap(), "{input:?}");
+    for input in [
+        "",
+        "x",
+        "className={a{b}c}",
+        "style = { {x} y }",
+        "data-id={{}}",
+        "style={a}",
+    ] {
+        assert_eq!(
+            re.is_match(input.as_bytes()).unwrap(),
+            loaded.is_match(input.as_bytes()).unwrap(),
+            "{input:?}"
+        );
     }
 }
 
 #[test]
 fn word_boundary_literal_contains_roundtrip() {
-    let re = Regex::with_options(r"\bxml\b", resharp::RegexOptions::default().unicode(resharp::UnicodeMode::Ascii).multiline(false)).unwrap();
+    let re = Regex::with_options(
+        r"\bxml\b",
+        resharp::RegexOptions::default()
+            .unicode(resharp::UnicodeMode::Ascii)
+            .multiline(false),
+    )
+    .unwrap();
     let loaded = Regex::load(&re.dump().unwrap()).unwrap();
     for input in ["", "none", "xml", "!xml!", "axml", "xml2", "éxmlé"] {
-        assert_eq!(re.is_match(input.as_bytes()).unwrap(), loaded.is_match(input.as_bytes()).unwrap(), "{input:?}");
+        assert_eq!(
+            re.is_match(input.as_bytes()).unwrap(),
+            loaded.is_match(input.as_bytes()).unwrap(),
+            "{input:?}"
+        );
     }
 }
 
@@ -143,7 +191,14 @@ fn captures_empty_roundtrip() {
     let bytes = re.dump().unwrap();
     let re2 = Regex::load(&bytes).unwrap();
     assert_eq!(re2.captures_kind_name(), "Empty");
-    assert_eq!(re2.captures_all(b"abc 123").unwrap().get(0).unwrap().spans(), &[Some((4, 7))]);
+    assert_eq!(
+        re2.captures_all(b"abc 123")
+            .unwrap()
+            .get(0)
+            .unwrap()
+            .spans(),
+        &[Some((4, 7))]
+    );
 }
 
 #[test]
@@ -167,7 +222,10 @@ fn case_insensitive() {
 #[cfg(feature = "regex_set")]
 fn dump_rejects_a_regex_set_member() {
     let set = resharp::RegexSet::new(["a", "b"]).unwrap();
-    assert!(matches!(set.regex().dump(), Err(resharp::Error::Serialize(_))));
+    assert!(matches!(
+        set.regex().dump(),
+        Err(resharp::Error::Serialize(_))
+    ));
 }
 
 #[test]
@@ -175,7 +233,10 @@ fn disable_prefixes_dump_matches_prefix_accelerated() {
     let pat = r"age-secret-key-1[0-9a-z]{58}";
     let fast = Regex::new(pat).unwrap();
     assert_eq!(fast.find_all_kind_name(), "FwdPrefix");
-    let opts = resharp::RegexOptions { disable_prefixes: true, ..Default::default() };
+    let opts = resharp::RegexOptions {
+        disable_prefixes: true,
+        ..Default::default()
+    };
     let plain = Regex::with_options(pat, opts).unwrap();
     assert!(!plain.has_prefix());
     let back = Regex::load(&plain.dump().unwrap()).unwrap();
@@ -197,22 +258,36 @@ fn always_nullable_cycle_roundtrip() {
 #[test]
 fn dump_of_single_class_stays_small() {
     use resharp::{RegexOptions, UnicodeMode};
-    let o = RegexOptions::default().unicode(UnicodeMode::Ascii).multiline(false);
+    let o = RegexOptions::default()
+        .unicode(UnicodeMode::Ascii)
+        .multiline(false);
     let re = Regex::with_options("[B-DFGILOS-VZchiqsv-xz]", o).unwrap();
     let t = std::time::Instant::now();
     let d = re.dump().unwrap();
-    assert!(d.len() < 100_000, "dump {} bytes in {:?}", d.len(), t.elapsed());
+    assert!(
+        d.len() < 100_000,
+        "dump {} bytes in {:?}",
+        d.len(),
+        t.elapsed()
+    );
 }
 
 #[test]
 fn dump_of_single_class_roundtrips() {
-    roundtrip("[B-DFGILOS-VZchiqsv-xz]", &["abcdefg BCD xyz", "", "aaa", "zzzBB"]);
+    roundtrip(
+        "[B-DFGILOS-VZchiqsv-xz]",
+        &["abcdefg BCD xyz", "", "aaa", "zzzBB"],
+    );
 }
 
 #[test]
 fn dump_is_deterministic_across_builds() {
     use resharp::{RegexOptions, UnicodeMode};
-    let o = || RegexOptions::default().unicode(UnicodeMode::Ascii).multiline(false);
+    let o = || {
+        RegexOptions::default()
+            .unicode(UnicodeMode::Ascii)
+            .multiline(false)
+    };
     for pat in [
         r"\\([^0-9A-Fa-f]|[0-9A-Fa-f]{1,6})",
         "[$().^-]",
@@ -228,12 +303,17 @@ fn dump_is_deterministic_across_builds() {
 
 #[test]
 fn anchored_is_match() {
-    roundtrip(r"^[^\r]{0,10}(?:foo|bar)", &["xx foo", "bar", "aaaaaaaaaaaaaaaaaaaaaaa foo", "", "zzz"]);
+    roundtrip(
+        r"^[^\r]{0,10}(?:foo|bar)",
+        &["xx foo", "bar", "aaaaaaaaaaaaaaaaaaaaaaa foo", "", "zzz"],
+    );
 }
 
 #[test]
 fn is_match_survives_roundtrip() {
-    let inputs = ["", "a", "ab", "abc\n", "foo bar", "xx\nab", "b", "aab b", "\n"];
+    let inputs = [
+        "", "a", "ab", "abc\n", "foo bar", "xx\nab", "b", "aab b", "\n",
+    ];
     for p in [
         r"\Aab",
         r"ab\z",

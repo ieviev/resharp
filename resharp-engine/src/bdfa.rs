@@ -401,7 +401,11 @@ impl BDFA {
             );
         }
 
-        let flag = if self.match_rel[next_sid as usize] > 0 { MATCH_BIT } else { 0 };
+        let flag = if self.match_rel[next_sid as usize] > 0 {
+            MATCH_BIT
+        } else {
+            0
+        };
         let packed = ((next_sid as u32) << self.mt_log) | flag;
         let delta = (state as usize) << self.mt_log | mt_idx;
         self.table[delta] = packed;
@@ -704,9 +708,9 @@ impl Regex {
             matches: matches_buf,
             ..
         } = &mut *self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let bounded = bounded
-            .as_mut()
-            .ok_or(Error::InternalError("Bounded kind without bounded automaton"))?;
+        let bounded = bounded.as_mut().ok_or(Error::InternalError(
+            "Bounded kind without bounded automaton",
+        ))?;
         matches_buf.clear();
         match &bounded.prefix {
             Some(p) if p.is_literal() => {
@@ -744,16 +748,25 @@ impl Regex {
             let mut cursor = 0usize;
             for m in matches_buf.iter() {
                 for pos in cursor..m.start {
-                    filled.push(Match { start: pos, end: pos });
+                    filled.push(Match {
+                        start: pos,
+                        end: pos,
+                    });
                 }
                 filled.push(*m);
                 cursor = m.end.max(m.start + 1);
             }
             for pos in cursor..len {
-                filled.push(Match { start: pos, end: pos });
+                filled.push(Match {
+                    start: pos,
+                    end: pos,
+                });
             }
             if filled.last().map(|x| x.start) != Some(len) {
-                filled.push(Match { start: len, end: len });
+                filled.push(Match {
+                    start: len,
+                    end: len,
+                });
             }
             return Ok(filled);
         }

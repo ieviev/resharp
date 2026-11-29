@@ -71,8 +71,6 @@ assert_eq!(re.capture_index_for_name("host"), Some(2));
 | `spans()` | `&[Option<(usize, usize)>]`, slot 0 = whole match |
 | `capture_names()` | names by slot, `None` for slot 0 and unnamed groups |
 
-`captures_all`: a `CapturesAll` (one flat buffer) with `len()`, `get(i)` and `iter()`, yielding one borrowed `Captures` per `find_all` match. `captures`: the first match only; for `\A..\z` look-free patterns it skips the match search.
-
 A capture inside a repetition that can run twice or more is rejected
 (`(?<hex>[a-z0-9]{3})+`, `(?<x>a){2,3}` -> `Err`). Repeat inside the group instead:
 `(?<x>a{2,3})`. `?`, `{0,1}` and `{1}` are fine.
@@ -100,10 +98,12 @@ pub enum Error {
     Algebra(ResharpError),
     CapacityExceeded,        // hit max_dfa_capacity
     CapacityTooLarge(usize), // max_dfa_capacity above this build's limit
+    NodeCapacityExceeded(usize), // hit max_node_capacity
     PatternTooLarge,         // hit parser/algebra size cap
     Serialize(String),
     CaptureTooComplex(&'static str), // capture tracking hit a tag/guard/state/run limit
     UnsupportedInMultiline,  // compiles with multiline(false)
     InternalError(&'static str),
+    SetMember(usize, &'static str), // regex_set feature: member index and reason
 }
 ```

@@ -30,9 +30,11 @@ fn bench_dictionary_vs_aho(c: &mut Criterion) {
         b.iter(|| black_box(re_resharp.find_all(black_box(input)).unwrap().len()));
     });
 
-    let re_hardened =
-        resharp::Regex::with_options(&pattern, resharp::RegexOptions::default().hardening(resharp::HardeningMode::Always))
-            .unwrap();
+    let re_hardened = resharp::Regex::with_options(
+        &pattern,
+        resharp::RegexOptions::default().hardening(resharp::HardeningMode::Always),
+    )
+    .unwrap();
     re_hardened.find_all(input).ok();
     group.bench_function("resharp-hardened", |b| {
         b.iter(|| black_box(re_hardened.find_all(black_box(input)).unwrap().len()));
@@ -44,9 +46,11 @@ fn bench_dictionary_vs_aho(c: &mut Criterion) {
 fn bench_hardened_pathological(c: &mut Criterion) {
     let pattern = r".*[^A-Z]|[A-Z]";
     let re_default = resharp::Regex::new(pattern).unwrap();
-    let re_hardened =
-        resharp::Regex::with_options(pattern, resharp::RegexOptions::default().hardening(resharp::HardeningMode::Always))
-            .unwrap();
+    let re_hardened = resharp::Regex::with_options(
+        pattern,
+        resharp::RegexOptions::default().hardening(resharp::HardeningMode::Always),
+    )
+    .unwrap();
 
     for &size in &[1_000, 10_000] {
         let input = "A".repeat(size);

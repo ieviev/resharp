@@ -447,10 +447,20 @@ impl FwdLiteralSearch {
                 if pos + 128 > end + 1 {
                     break;
                 }
-                let m0 = _mm256_cmpeq_epi8(_mm256_loadu_si256(ptr.add(pos) as *const __m256i), vrare);
-                let m1 = _mm256_cmpeq_epi8(_mm256_loadu_si256(ptr.add(pos + 32) as *const __m256i), vrare);
-                let m2 = _mm256_cmpeq_epi8(_mm256_loadu_si256(ptr.add(pos + 64) as *const __m256i), vrare);
-                let m3 = _mm256_cmpeq_epi8(_mm256_loadu_si256(ptr.add(pos + 96) as *const __m256i), vrare);
+                let m0 =
+                    _mm256_cmpeq_epi8(_mm256_loadu_si256(ptr.add(pos) as *const __m256i), vrare);
+                let m1 = _mm256_cmpeq_epi8(
+                    _mm256_loadu_si256(ptr.add(pos + 32) as *const __m256i),
+                    vrare,
+                );
+                let m2 = _mm256_cmpeq_epi8(
+                    _mm256_loadu_si256(ptr.add(pos + 64) as *const __m256i),
+                    vrare,
+                );
+                let m3 = _mm256_cmpeq_epi8(
+                    _mm256_loadu_si256(ptr.add(pos + 96) as *const __m256i),
+                    vrare,
+                );
                 let any = _mm256_or_si256(_mm256_or_si256(m0, m1), _mm256_or_si256(m2, m3));
                 if _mm256_testz_si256(any, any) == 0 {
                     for (k, m) in [m0, m1, m2, m3].into_iter().enumerate() {
@@ -949,7 +959,6 @@ impl RevTeddySearch {
         }
     }
 
-
     pub fn find_rev(&self, haystack: &[u8], end: usize) -> Option<usize> {
         match &self.inner {
             RevSearchInner::Teddy(t) => {
@@ -1298,7 +1307,11 @@ impl FwdPrefixSearch {
     }
 
     #[target_feature(enable = "avx2")]
-    unsafe fn teddy<const N: usize, const ASCII: bool>(&self, haystack: &[u8], start: usize) -> Option<usize> {
+    unsafe fn teddy<const N: usize, const ASCII: bool>(
+        &self,
+        haystack: &[u8],
+        start: usize,
+    ) -> Option<usize> {
         let ptr = haystack.as_ptr();
         let nib = _mm256_set1_epi8(0x0F);
         let sets_ptr = self.sets.as_ptr();
@@ -1310,9 +1323,15 @@ impl FwdPrefixSearch {
 
         if N == 3 {
             while pos + 32 < simd_end {
-                let mask_a = teddy_filter_fwd::<N, ASCII>(ptr, pos, &self.simd_offsets, &self.masks, nib);
-                let mask_b =
-                    teddy_filter_fwd::<N, ASCII>(ptr, pos + 32, &self.simd_offsets, &self.masks, nib);
+                let mask_a =
+                    teddy_filter_fwd::<N, ASCII>(ptr, pos, &self.simd_offsets, &self.masks, nib);
+                let mask_b = teddy_filter_fwd::<N, ASCII>(
+                    ptr,
+                    pos + 32,
+                    &self.simd_offsets,
+                    &self.masks,
+                    nib,
+                );
                 if mask_a != 0 {
                     if let Some(m) = Self::verify_inline(ptr, pos, mask_a, sets_ptr, len, vo) {
                         return Some(m);
@@ -1345,12 +1364,20 @@ impl FwdPrefixSearch {
             }
             return None;
         }
-        if simd_end == 0 && haystack.len() <= 32 && haystack.len() >= len && pos <= haystack.len() - len {
+        if simd_end == 0
+            && haystack.len() <= 32
+            && haystack.len() >= len
+            && pos <= haystack.len() - len
+        {
             let mut buf = [0u8; 64];
             buf[..haystack.len()].copy_from_slice(haystack);
             let bp = buf.as_ptr();
             let last = haystack.len() - len;
-            let valid = if last >= 31 { u32::MAX } else { (1u32 << (last + 1)) - 1 };
+            let valid = if last >= 31 {
+                u32::MAX
+            } else {
+                (1u32 << (last + 1)) - 1
+            };
             let mask = teddy_filter_fwd::<N, ASCII>(bp, 0, &self.simd_offsets, &self.masks, nib)
                 & valid
                 & (u32::MAX << pos);
@@ -1753,7 +1780,7 @@ mod tests {
     #[test]
     fn rev_search_bytes_matches_naive_across_lengths() {
         let mut seed = 0x9e3779b97f4a7c15u64;
-        let sets: [&[u8]; 3] = [&[b'='], &[b'=', b'q'], &[b'=', b'q', b'z']];
+        let sets: [&[u8]; 3] = [b"=", b"=q", b"=qz"];
         for len in 0..=600 {
             for alphabet in [&b"ab"[..], &b"abcdefgh=qz"[..]] {
                 let hay = lcg_bytes(&mut seed, len, alphabet);

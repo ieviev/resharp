@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::bdfa::BDFA;
 use crate::captures::CaptureDispatch;
 use crate::ismatch::IsMatchDfa;
-use crate::ldfa::{DFA_DEAD, DFA_INITIAL, LDFA, Sid};
+use crate::ldfa::{Sid, DFA_DEAD, DFA_INITIAL, LDFA};
 use crate::prefix::PrefixKind;
 #[cfg(feature = "stream")]
 use crate::stream::{StreamCache, StreamInit};
@@ -175,7 +175,9 @@ impl Regex {
             return Err(Error::Serialize("hardened mode not supported".into()));
         }
         if matches!(self.captures_dispatch, CaptureDispatch::Dfa) {
-            return Err(Error::Serialize("capture groups requiring the general tag-tracking DFA are not supported".into()));
+            return Err(Error::Serialize(
+                "capture groups requiring the general tag-tracking DFA are not supported".into(),
+            ));
         }
         let bounded_only = self.has_bounded && !matches!(self.find_all, FindAll::Dfa);
         let uses_fwd = !bounded_only;
@@ -184,7 +186,9 @@ impl Regex {
         self.prepare_is_match_for_dump(inner)?;
         #[cfg(feature = "regex_set")]
         if inner.set.is_some() {
-            return Err(Error::Serialize("a RegexSet member's tag state is not supported by dump/load".into()));
+            return Err(Error::Serialize(
+                "a RegexSet member's tag state is not supported by dump/load".into(),
+            ));
         }
         if uses_fwd {
             precompile_ldfa(&mut inner.fwd, &mut inner.b)?;
@@ -217,12 +221,13 @@ impl Regex {
             }
         }
 
-        let (is_match_dfa, is_match_begin_dfa, pending) = match std::mem::replace(&mut inner.is_match_dfa, IsMatchDfa::Unneeded) {
-            IsMatchDfa::Fwd(d) | IsMatchDfa::Rev(d) => (Some(d), None, None),
-            IsMatchDfa::Split(begin, rest) => (Some(rest), Some(begin), None),
-            IsMatchDfa::Unneeded => (None, None, None),
-            IsMatchDfa::Pending(n) => (None, None, Some(n)),
-        };
+        let (is_match_dfa, is_match_begin_dfa, pending) =
+            match std::mem::replace(&mut inner.is_match_dfa, IsMatchDfa::Unneeded) {
+                IsMatchDfa::Fwd(d) | IsMatchDfa::Rev(d) => (Some(d), None, None),
+                IsMatchDfa::Split(begin, rest) => (Some(rest), Some(begin), None),
+                IsMatchDfa::Unneeded => (None, None, None),
+                IsMatchDfa::Pending(n) => (None, None, Some(n)),
+            };
         let dump = RegexDump {
             fixed_length: self.fixed_length,
             min_length: self.min_length,
@@ -268,7 +273,11 @@ impl Regex {
             } else {
                 None
             },
-            rev_anchored: if uses_rev_anchored { inner.rev.take() } else { None },
+            rev_anchored: if uses_rev_anchored {
+                inner.rev.take()
+            } else {
+                None
+            },
             is_match_dfa,
             is_match_begin_dfa,
             #[cfg(feature = "convergence_prefix")]

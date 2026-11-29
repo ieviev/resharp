@@ -37,7 +37,9 @@ fn sum_regex(re: &regex::bytes::Regex, input: &[u8]) -> u64 {
     let mut acc = 0u64;
     for caps in re.captures_iter(input) {
         for m in caps.iter().skip(1).flatten() {
-            acc = acc.wrapping_add(m.start() as u64).wrapping_add(m.end() as u64);
+            acc = acc
+                .wrapping_add(m.start() as u64)
+                .wrapping_add(m.end() as u64);
         }
     }
     acc
@@ -49,7 +51,9 @@ fn sum_fancy(re: &fancy_regex::Regex, input: &str) -> u64 {
         let caps = caps.unwrap();
         for i in 1..caps.len() {
             if let Some(m) = caps.get(i) {
-                acc = acc.wrapping_add(m.start() as u64).wrapping_add(m.end() as u64);
+                acc = acc
+                    .wrapping_add(m.start() as u64)
+                    .wrapping_add(m.end() as u64);
             }
         }
     }
@@ -63,7 +67,9 @@ fn sum_pcre2(re: &pcre2::bytes::Regex, input: &[u8]) -> u64 {
         let caps = caps.unwrap();
         for i in 1..caps.len() {
             if let Some(m) = caps.get(i) {
-                acc = acc.wrapping_add(m.start() as u64).wrapping_add(m.end() as u64);
+                acc = acc
+                    .wrapping_add(m.start() as u64)
+                    .wrapping_add(m.end() as u64);
             }
         }
     }

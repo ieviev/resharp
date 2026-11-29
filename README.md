@@ -73,6 +73,10 @@ let defaults = RegexOptions {
     ignore_whitespace: false,            // verbose mode
     hardening: HardeningMode::Auto,      // Off | Auto | Always (Always: forces O(n), slower on average)
     unbounded_size: false,               // lift size caps
+    regexset_enforce_disjoint: false,    // RegexSet: lookbehind members must be disjoint
+    force_convergence: false,            // always select the convergence prefix when applicable
+    disable_prefixes: false,             // turn off all prefix acceleration
+    force_linear: false,                 // force the linear scan
     ..Default::default()
 };
 ```
@@ -96,6 +100,8 @@ node scripts/bench-popular-table.mts
 Full benchmark source: [resharp-engine/examples/popular-crates.rs](resharp-engine/examples/popular-crates.rs).
 
 CPU: AMD Ryzen 7 5800X 8-Core Processor
+
+`\*` resharp runs an equivalent rewritten pattern; see the pattern pairs in popular-crates.rs.
 
 ### Scan (find_all over a 1 MiB haystack), throughput
 

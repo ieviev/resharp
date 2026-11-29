@@ -1,4 +1,8 @@
-use crate::{accel::FwdPrefixSearch, ldfa::{self, Sid}, Error, Match, Regex, RegexBuilder};
+use crate::{
+    accel::FwdPrefixSearch,
+    ldfa::{self, Sid},
+    Error, Match, Regex, RegexBuilder,
+};
 use resharp_algebra::nulls::Nullability;
 
 fn verify_lb_literal(
@@ -54,7 +58,10 @@ fn fwd_prefix_impl<const FIRST: bool>(
     if is_exact_literal(fwd_prefix, fixed_length, has_anchors, has_la, neg_lb) {
         if FIRST {
             if let Some(p) = fwd_prefix.find_fwd(input, 0) {
-                matches.push(Match { start: p, end: p + prefix_len });
+                matches.push(Match {
+                    start: p,
+                    end: p + prefix_len,
+                });
             }
             return Ok(());
         }
@@ -150,14 +157,17 @@ fn fwd_prefix_first_budget(
             continue;
         }
         let next = candidate + prefix_len;
-        if next < end && !ldfa::has_any_null(&fwd.effects_id, &fwd.effects, state, Nullability::CENTER) {
+        if next < end
+            && !ldfa::has_any_null(&fwd.effects_id, &fwd.effects, state, Nullability::CENTER)
+        {
             let mt = fwd.mt_lookup[input[next] as usize] as u32;
             let st = fwd.lazy_transition(b, state as Sid, mt)?;
             if st <= ldfa::DFA_DEAD {
                 continue;
             }
         }
-        let (st, fpos, hit) = fwd.scan_fwd_first_null_from(b, state, candidate + prefix_len, input)?;
+        let (st, fpos, hit) =
+            fwd.scan_fwd_first_null_from(b, state, candidate + prefix_len, input)?;
         if accepts_at(fwd, st, fpos, hit, end) {
             return Ok(Some(true));
         }
@@ -235,10 +245,14 @@ fn fwd_lb_prefix_impl<const FIRST: bool>(
                 end: max_end,
             });
             let mut emitted_zw = false;
-            if max_end > body_start && body_nullable
-                && try_emit_zero_width(fwd, lb_verify, b, lb_len, fwd_prefix, input, max_end, matches)? {
-                    emitted_zw = true;
-                }
+            if max_end > body_start
+                && body_nullable
+                && try_emit_zero_width(
+                    fwd, lb_verify, b, lb_len, fwd_prefix, input, max_end, matches,
+                )?
+            {
+                emitted_zw = true;
+            }
             // back up lb_len so it can be re-checked for next match
             search_start = if emitted_zw {
                 (max_end + 1).saturating_sub(lb_len)
@@ -265,21 +279,20 @@ fn fwd_lb_prefix_impl<const FIRST: bool>(
             search_start = candidate + 1;
             continue;
         }
-        if let Some(max_end) = fwd.scan_fwd_from(
-            b,
-            ldfa::DFA_INITIAL as u32,
-            body_start,
-            input,
-        )? {
+        if let Some(max_end) = fwd.scan_fwd_from(b, ldfa::DFA_INITIAL as u32, body_start, input)? {
             matches.push(Match {
                 start: body_start,
                 end: max_end,
             });
             let mut emitted_zw = false;
-            if max_end > body_start && body_nullable
-                && try_emit_zero_width(fwd, lb_verify, b, lb_len, fwd_prefix, input, max_end, matches)? {
-                    emitted_zw = true;
-                }
+            if max_end > body_start
+                && body_nullable
+                && try_emit_zero_width(
+                    fwd, lb_verify, b, lb_len, fwd_prefix, input, max_end, matches,
+                )?
+            {
+                emitted_zw = true;
+            }
             search_start = if max_end > body_start {
                 if emitted_zw {
                     (max_end + 1).saturating_sub(lb_len)
@@ -330,7 +343,11 @@ impl Regex {
         Ok(!inner.matches.is_empty())
     }
 
-    pub(crate) fn is_match_elim_prefix(&self, fwd_prefix: &FwdPrefixSearch, input: &[u8]) -> Result<bool, Error> {
+    pub(crate) fn is_match_elim_prefix(
+        &self,
+        fwd_prefix: &FwdPrefixSearch,
+        input: &[u8],
+    ) -> Result<bool, Error> {
         debug_assert!(!input.is_empty());
         let inner = &mut *self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let elim = Self::eliminated_root(inner)
@@ -338,7 +355,12 @@ impl Regex {
         if inner.ism_elim_fwd.is_none() {
             inner.ism_elim_fwd = Some(ldfa::LDFA::new_fwd(&mut inner.b, elim, inner.max_cap)?);
         }
-        let crate::RegexInner { b, ism_elim_fwd, matches, .. } = inner;
+        let crate::RegexInner {
+            b,
+            ism_elim_fwd,
+            matches,
+            ..
+        } = inner;
         let fwd = ism_elim_fwd
             .as_mut()
             .ok_or(Error::InternalError("elim forward DFA missing"))?;
@@ -367,10 +389,9 @@ impl Regex {
         debug_assert!(!input.is_empty());
         let inner = &mut *self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.matches.clear();
-        let lb_verify = inner
-            .lb_verify
-            .as_mut()
-            .ok_or(Error::InternalError("FwdLbPrefix without lb_verify automaton"))?;
+        let lb_verify = inner.lb_verify.as_mut().ok_or(Error::InternalError(
+            "FwdLbPrefix without lb_verify automaton",
+        ))?;
         fwd_lb_prefix_impl::<true>(
             &mut inner.fwd,
             lb_verify,
@@ -418,10 +439,9 @@ impl Regex {
         debug_assert!(!input.is_empty());
         let inner = &mut *self.inner.lock().unwrap();
         inner.matches.clear();
-        let lb_verify = inner
-            .lb_verify
-            .as_mut()
-            .ok_or(Error::InternalError("FwdLbPrefix without lb_verify automaton"))?;
+        let lb_verify = inner.lb_verify.as_mut().ok_or(Error::InternalError(
+            "FwdLbPrefix without lb_verify automaton",
+        ))?;
         fwd_lb_prefix_impl::<false>(
             &mut inner.fwd,
             lb_verify,

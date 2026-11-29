@@ -50,19 +50,19 @@ pub(crate) mod accel;
 pub(crate) mod bdfa;
 #[cfg_attr(not(feature = "experimental_capture_groups"), allow(dead_code))]
 pub(crate) mod captures;
-pub(crate) mod ldfa;
-#[cfg_attr(not(feature = "experimental_capture_groups"), allow(dead_code))]
-pub(crate) mod pparse;
-#[cfg_attr(not(feature = "experimental_capture_groups"), allow(dead_code))]
-pub(crate) mod tagder;
-pub(crate) mod linear;
-pub(crate) mod minterms;
 pub(crate) mod fwd;
 pub(crate) mod ismatch;
+pub(crate) mod ldfa;
+pub(crate) mod linear;
+pub(crate) mod minterms;
+#[cfg_attr(not(feature = "experimental_capture_groups"), allow(dead_code))]
+pub(crate) mod pparse;
 pub(crate) mod prefix;
 pub(crate) mod scan;
 #[cfg(feature = "regex_set")]
 pub(crate) mod set;
+#[cfg_attr(not(feature = "experimental_capture_groups"), allow(dead_code))]
+pub(crate) mod tagder;
 #[cfg(feature = "regex_set")]
 pub use set::{Labels, RegexSet, TaggedMatch};
 
@@ -75,16 +75,16 @@ pub use stream::StreamState;
 pub mod dump;
 #[cfg(feature = "serialize")]
 #[allow(missing_docs)]
-pub use dump::RegexDump;
+pub use bdfa::BDFA;
 #[cfg(feature = "serialize")]
 #[allow(missing_docs)]
-pub use bdfa::BDFA;
+pub use dump::RegexDump;
+#[cfg(feature = "diag")]
+use ldfa::Sid;
 #[cfg(feature = "serialize")]
 #[allow(missing_docs)]
 pub use ldfa::LDFA;
 use ldfa::{DEFAULT_MAX_STATES, MAX_STATES};
-#[cfg(feature = "diag")]
-use ldfa::Sid;
 #[cfg(feature = "serialize")]
 #[allow(missing_docs)]
 pub use prefix::{NegLb, NegLbTerm, PrefixKind};
@@ -99,8 +99,6 @@ pub use prefix::calc_potential_start_prune;
 pub use prefix::calc_prefix_sets;
 #[cfg(feature = "diag")]
 pub use prefix::PrefixSets;
-#[cfg(feature = "diag")]
-pub use simd::{force_scalar_scope, ForceScalarGuard};
 pub(crate) use resharp_algebra::nulls::{Nullability, StartPositions};
 pub(crate) use resharp_algebra::solver::TSetId;
 use resharp_algebra::Kind;
@@ -108,6 +106,8 @@ use resharp_algebra::Kind;
 pub use resharp_algebra::NodeId;
 #[doc(hidden)]
 pub use resharp_algebra::RegexBuilder;
+#[cfg(feature = "diag")]
+pub use simd::{force_scalar_scope, ForceScalarGuard};
 
 /// escape all resharp meta characters in `text`, returning a pattern
 /// that matches the literal string.
@@ -422,16 +422,21 @@ impl<'r> CapturesAll<'r> {
     pub fn get(&self, i: usize) -> Option<Captures<'_>> {
         let stride = self.names.len();
         let spans = self.slots.get(i * stride..(i + 1) * stride)?;
-        Some(Captures { names: self.names, spans })
+        Some(Captures {
+            names: self.names,
+            spans,
+        })
     }
 
     /// Captures of every match, in order.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = Captures<'_>> {
         self.slots
             .chunks_exact(self.names.len())
-            .map(|spans| Captures { names: self.names, spans })
+            .map(|spans| Captures {
+                names: self.names,
+                spans,
+            })
     }
-
 }
 
 #[cfg(feature = "experimental_capture_groups")]
@@ -473,7 +478,7 @@ impl Captures<'_> {
 
     /// All slots, whole match first.
     pub fn spans(&self) -> &[Option<(usize, usize)>] {
-        &self.spans
+        self.spans
     }
 }
 
@@ -535,7 +540,7 @@ impl InitialNodeFlags {
     pub(crate) fn has_anchors(self) -> bool {
         self.0 & Self::HAS_ANCHORS != 0
     }
-    
+
     #[inline]
     #[allow(dead_code)]
     pub(crate) fn has_lb(self) -> bool {
@@ -591,7 +596,10 @@ pub struct Regex {
     pub(crate) neg_lb: Option<prefix::NegLb>,
     #[cfg_attr(not(feature = "experimental_capture_groups"), allow(dead_code))]
     pub(crate) group_names: Vec<Option<String>>,
-    #[cfg_attr(not(any(feature = "experimental_capture_groups", feature = "diag")), allow(dead_code))]
+    #[cfg_attr(
+        not(any(feature = "experimental_capture_groups", feature = "diag")),
+        allow(dead_code)
+    )]
     pub(crate) captures_dispatch: captures::CaptureDispatch,
     pub(crate) find_all: FindAll,
     pub(crate) class_plus: Option<[u64; 4]>,
@@ -655,11 +663,7 @@ fn auto_harden(b: &mut RegexBuilder, start: NodeId, has_anchors: bool) -> Harden
         return Hardening::default();
     }
     let opener_full = b.solver().is_full_id(opener);
-    if graph
-        .nodes
-        .iter()
-        .any(|&n| n.is_compl(b))
-    {
+    if graph.nodes.iter().any(|&n| n.is_compl(b)) {
         return Hardening::default();
     }
     let mut pure_star: Vec<bool> = vec![false; graph.nodes.len()];
@@ -765,7 +769,9 @@ fn auto_harden(b: &mut RegexBuilder, start: NodeId, has_anchors: bool) -> Harden
         });
         let cannot_fail = sticky
             && scc.iter().all(|&n| {
-                graph.nodes[n].nullability(b).has(resharp_algebra::nulls::Nullability::END)
+                graph.nodes[n]
+                    .nullability(b)
+                    .has(resharp_algebra::nulls::Nullability::END)
                     && graph.edges[n].iter().all(|e| {
                         node_scc[e.dst] == sid
                             || graph.nodes[e.dst].nullability(b)
@@ -1046,7 +1052,11 @@ fn union_branches_distinguishable(b: &mut RegexBuilder, union_node: NodeId) -> b
 
 fn union_branches_distinguishable_list(b: &mut RegexBuilder, branches: &[NodeId]) -> bool {
     // drop BOT branches; their dead length would still be folded in
-    let branches: Vec<NodeId> = branches.iter().copied().filter(|&n| n != NodeId::BOT).collect();
+    let branches: Vec<NodeId> = branches
+        .iter()
+        .copied()
+        .filter(|&n| n != NodeId::BOT)
+        .collect();
     if branches.len() <= 1 {
         return true;
     }
@@ -1055,12 +1065,10 @@ fn union_branches_distinguishable_list(b: &mut RegexBuilder, branches: &[NodeId]
     if !any_lb {
         return true;
     }
-    let union_node_len = branches
-        .iter()
-        .fold((0u32, 0u32), |(mn, mx), &n| {
-            let (bn, bx) = b.get_min_max_length(n);
-            (mn.min(bn), mx.max(bx))
-        });
+    let union_node_len = branches.iter().fold((0u32, 0u32), |(mn, mx), &n| {
+        let (bn, bx) = b.get_min_max_length(n);
+        (mn.min(bn), mx.max(bx))
+    });
     // lookbehind defers its reverse-pass null emission by its lookback length.
     if union_node_len.1 > 0 && branches.iter().any(|&br| any_unbounded_lookback(b, br)) {
         return false;
@@ -1123,9 +1131,7 @@ fn union_branches_distinguishable_list(b: &mut RegexBuilder, branches: &[NodeId]
                 continue;
             }
             let lb_same = match (firsts[i].2, firsts[j].2) {
-                (Some(ni), Some(nj)) => {
-                    b.get_lookbehind_inner(ni) == b.get_lookbehind_inner(nj)
-                }
+                (Some(ni), Some(nj)) => b.get_lookbehind_inner(ni) == b.get_lookbehind_inner(nj),
                 (None, None) => true,
                 _ => false,
             };
@@ -1223,7 +1229,10 @@ fn ensure_supported_rec(
         Kind::Concat => {
             let left = node.left(b);
             let right = node.right(b);
-            if right != NodeId::TS && left.is_union(b) && b.union_has_center_nullable_lookahead_tail(left) {
+            if right != NodeId::TS
+                && left.is_union(b)
+                && b.union_has_center_nullable_lookahead_tail(left)
+            {
                 return Err(resharp_algebra::ResharpError::UnsupportedPattern);
             }
             let (_, left_max) = b.get_min_max_length(left);
@@ -1249,7 +1258,8 @@ fn ensure_supported_rec(
                     return Err(resharp_algebra::ResharpError::UnsupportedPattern);
                 }
             }
-            let left_compatibility = ensure_supported_rec(b, left, at_start, strict_lb_start, memo)?;
+            let left_compatibility =
+                ensure_supported_rec(b, left, at_start, strict_lb_start, memo)?;
             let (_, left_max) = b.get_min_max_length(left);
             let right_compatibility =
                 ensure_supported_rec(b, right, at_start && left_max == 0, strict_lb_start, memo)?;
@@ -1306,7 +1316,11 @@ fn peel_nullable_lookbehind_prefix_chain(b: &mut RegexBuilder, node: NodeId) -> 
         if b.contains_lookbehind(left) && b.nullability(left).has(Nullability::BEGIN) {
             if left.is_lookbehind(b) {
                 let prev = b.get_lookbehind_prev(left);
-                let cont = if prev == NodeId::MISSING { NodeId::EPS } else { prev };
+                let cont = if prev == NodeId::MISSING {
+                    NodeId::EPS
+                } else {
+                    prev
+                };
                 let peeled_prev = peel_nullable_lookbehind_prefix_chain(b, cont);
                 let right = peel_nullable_lookbehind_prefix_chain(b, node.right(b));
                 return b.mk_concat(peeled_prev, right);
@@ -1317,7 +1331,11 @@ fn peel_nullable_lookbehind_prefix_chain(b: &mut RegexBuilder, node: NodeId) -> 
     }
     if node.is_lookbehind(b) && b.nullability(node).has(Nullability::BEGIN) {
         let prev = b.get_lookbehind_prev(node);
-        let cont = if prev == NodeId::MISSING { NodeId::EPS } else { prev };
+        let cont = if prev == NodeId::MISSING {
+            NodeId::EPS
+        } else {
+            prev
+        };
         return peel_nullable_lookbehind_prefix_chain(b, cont);
     }
     node
@@ -1453,12 +1471,17 @@ impl Regex {
     /// assert!(re.is_match(b"HELLO").unwrap());
     /// ```
     pub fn with_options(pattern: &str, opts: RegexOptions) -> Result<Regex, Error> {
-        let relaxed = opts.multiline.then(|| RegexOptions { multiline: false, ..opts.clone() });
+        let relaxed = opts.multiline.then(|| RegexOptions {
+            multiline: false,
+            ..opts.clone()
+        });
         match Self::compile(pattern, opts) {
             Err(Error::Algebra(resharp_algebra::ResharpError::UnsupportedPattern)) => {
                 match relaxed.map(|o| Self::compile(pattern, o)) {
                     Some(Ok(_)) => Err(Error::UnsupportedInMultiline),
-                    _ => Err(Error::Algebra(resharp_algebra::ResharpError::UnsupportedPattern)),
+                    _ => Err(Error::Algebra(
+                        resharp_algebra::ResharpError::UnsupportedPattern,
+                    )),
                 }
             }
             r => r,
@@ -1481,7 +1504,11 @@ impl Regex {
     }
 
     #[cfg(feature = "regex_set")]
-    pub(crate) fn from_set_node(b: RegexBuilder, node: NodeId, opts: RegexOptions) -> Result<Regex, Error> {
+    pub(crate) fn from_set_node(
+        b: RegexBuilder,
+        node: NodeId,
+        opts: RegexOptions,
+    ) -> Result<Regex, Error> {
         Self::from_node_inner(b, node, opts, 0, Vec::new(), None, true)
     }
 
@@ -1595,18 +1622,33 @@ impl Regex {
 
         let (is_match_prefix, mut is_match_extra) = {
             let is_lb = matches!(selected, Some(prefix::PrefixKind::AnchoredFwdLb(_)));
-            let body = if is_lb { node_fwd_simpl.right(&b) } else { node_fwd_simpl };
+            let body = if is_lb {
+                node_fwd_simpl.right(&b)
+            } else {
+                node_fwd_simpl
+            };
             let (mut literal, _) = b.extract_literal_prefix(body);
-            if !is_lb && (literal.is_empty() || matches!(selected, Some(prefix::PrefixKind::AnchoredFwd(_)))) {
+            if !is_lb
+                && (literal.is_empty()
+                    || matches!(selected, Some(prefix::PrefixKind::AnchoredFwd(_))))
+            {
                 literal = if literal.is_empty() {
                     b.required_literal_runs(body)
                         .into_iter()
                         .filter(|run| {
-                            let rare = run.iter().map(|&x| simd::BYTE_FREQ[x as usize]).min().unwrap();
+                            let rare = run
+                                .iter()
+                                .map(|&x| simd::BYTE_FREQ[x as usize])
+                                .min()
+                                .unwrap();
                             run.len() >= 2 || rare < prefix::RARE_BYTE_FREQ_LIMIT
                         })
                         .max_by_key(|run| {
-                            let rare = run.iter().map(|&x| simd::BYTE_FREQ[x as usize]).min().unwrap();
+                            let rare = run
+                                .iter()
+                                .map(|&x| simd::BYTE_FREQ[x as usize])
+                                .min()
+                                .unwrap();
                             (run.len(), std::cmp::Reverse(rare))
                         })
                         .unwrap_or_default()
@@ -1623,8 +1665,13 @@ impl Regex {
                     b.required_literal_runs(body)
                         .into_iter()
                         .filter(|run| {
-                            let rare = run.iter().map(|&x| simd::BYTE_FREQ[x as usize]).min().unwrap();
-                            *run != literal && (run.len() >= 2 || rare < prefix::RARE_BYTE_FREQ_LIMIT)
+                            let rare = run
+                                .iter()
+                                .map(|&x| simd::BYTE_FREQ[x as usize])
+                                .min()
+                                .unwrap();
+                            *run != literal
+                                && (run.len() >= 2 || rare < prefix::RARE_BYTE_FREQ_LIMIT)
                         })
                         .collect()
                 };
@@ -1632,10 +1679,14 @@ impl Regex {
                 extra.dedup();
                 extra.truncate(2);
                 (
-                    Some(accel::FwdPrefixSearch::Literal(simd::FwdLiteralSearch::new(&literal))),
+                    Some(accel::FwdPrefixSearch::Literal(
+                        simd::FwdLiteralSearch::new(&literal),
+                    )),
                     extra
                         .iter()
-                        .map(|run| accel::FwdPrefixSearch::Literal(simd::FwdLiteralSearch::new(run)))
+                        .map(|run| {
+                            accel::FwdPrefixSearch::Literal(simd::FwdLiteralSearch::new(run))
+                        })
                         .collect(),
                 )
             }
@@ -1657,47 +1708,47 @@ impl Regex {
             fwd_lb_begin_classes,
             fwd_lb_body_nullable,
             lb_check_bytes,
-        ) =
-            if matches!(selected, Some(prefix::PrefixKind::AnchoredFwdLb(_))) {
-                let lb_node = node_fwd_simpl.left(&b);
-                let lb_inner = b.get_lookbehind_inner(lb_node);
-                let (lb_stripped_node, lb_fixed) = prefix::fwd_lb_class(&mut b, lb_node)
-                    .ok_or(Error::InternalError("AnchoredFwdLb requires fixed-length lb"))?;
-                lb_verify = Some(ldfa::LDFA::new_fwd(&mut b, lb_stripped_node, max_cap)?);
-                let (begin_nullable, begin_len, begin_classes) =
-                    match prefix::fwd_lb_begin_info(&mut b, lb_inner) {
-                        prefix::BeginInfo::None => (false, 0, Vec::new()),
-                        prefix::BeginInfo::Node(_, 0) => (true, 0, Vec::new()),
-                        prefix::BeginInfo::Node(began, len) => {
-                            let classes = prefix::fwd_lb_begin_classes(&mut b, began, len)?.ok_or(
-                                Error::InternalError("AnchoredFwdLb begin path has no byte classes"),
-                            )?;
-                            (
-                                true,
-                                u8::try_from(len).map_err(|_| {
-                                    Error::InternalError("AnchoredFwdLb begin_len exceeds u8")
-                                })?,
-                                classes,
-                            )
-                        }
-                        prefix::BeginInfo::Unrepresentable => {
-                            return Err(Error::InternalError(
-                                "AnchoredFwdLb selected with unrepresentable begin path",
-                            ));
-                        }
-                    };
-                let body_nullable = b.nullability(fwd_start) != Nullability::NEVER;
-                (
-                    begin_nullable,
-                    begin_len,
-                    begin_classes,
-                    body_nullable,
-                    u8::try_from(lb_fixed)
-                        .map_err(|_| Error::InternalError("AnchoredFwdLb lb_fixed exceeds u8"))?,
-                )
-            } else {
-                (false, 0, Vec::new(), false, 0)
-            };
+        ) = if matches!(selected, Some(prefix::PrefixKind::AnchoredFwdLb(_))) {
+            let lb_node = node_fwd_simpl.left(&b);
+            let lb_inner = b.get_lookbehind_inner(lb_node);
+            let (lb_stripped_node, lb_fixed) = prefix::fwd_lb_class(&mut b, lb_node).ok_or(
+                Error::InternalError("AnchoredFwdLb requires fixed-length lb"),
+            )?;
+            lb_verify = Some(ldfa::LDFA::new_fwd(&mut b, lb_stripped_node, max_cap)?);
+            let (begin_nullable, begin_len, begin_classes) =
+                match prefix::fwd_lb_begin_info(&mut b, lb_inner) {
+                    prefix::BeginInfo::None => (false, 0, Vec::new()),
+                    prefix::BeginInfo::Node(_, 0) => (true, 0, Vec::new()),
+                    prefix::BeginInfo::Node(began, len) => {
+                        let classes = prefix::fwd_lb_begin_classes(&mut b, began, len)?.ok_or(
+                            Error::InternalError("AnchoredFwdLb begin path has no byte classes"),
+                        )?;
+                        (
+                            true,
+                            u8::try_from(len).map_err(|_| {
+                                Error::InternalError("AnchoredFwdLb begin_len exceeds u8")
+                            })?,
+                            classes,
+                        )
+                    }
+                    prefix::BeginInfo::Unrepresentable => {
+                        return Err(Error::InternalError(
+                            "AnchoredFwdLb selected with unrepresentable begin path",
+                        ));
+                    }
+                };
+            let body_nullable = b.nullability(fwd_start) != Nullability::NEVER;
+            (
+                begin_nullable,
+                begin_len,
+                begin_classes,
+                body_nullable,
+                u8::try_from(lb_fixed)
+                    .map_err(|_| Error::InternalError("AnchoredFwdLb lb_fixed exceeds u8"))?,
+            )
+        } else {
+            (false, 0, Vec::new(), false, 0)
+        };
 
         // lots of conditions when something else is better.. possibly removing it entirely
         let always_nullable = initial_nullability == Nullability::ALWAYS;
@@ -1724,17 +1775,18 @@ impl Regex {
         let has_la = node_fwd_simpl.contains_lookahead(&b);
 
         const CLASS_PLUS_FREQ: u64 = 65_535;
-        let class_plus = if !has_lb && !has_la && !has_anchors && !has_look && fixed_length.is_none() {
-            detect_class_plus(&mut b, fwd_start)?
-                .filter(|&c| {
-                    let class = class_freq_sum(&mut b, c);
-                    let compl = total_byte_freq().saturating_sub(class);
-                    class >= CLASS_PLUS_FREQ && compl >= CLASS_PLUS_FREQ
-                })
-                .map(|c| class_membership(&mut b, c))
-        } else {
-            None
-        };
+        let class_plus =
+            if !has_lb && !has_la && !has_anchors && !has_look && fixed_length.is_none() {
+                detect_class_plus(&mut b, fwd_start)?
+                    .filter(|&c| {
+                        let class = class_freq_sum(&mut b, c);
+                        let compl = total_byte_freq().saturating_sub(class);
+                        class >= CLASS_PLUS_FREQ && compl >= CLASS_PLUS_FREQ
+                    })
+                    .map(|c| class_membership(&mut b, c))
+            } else {
+                None
+            };
 
         let neg_lb = if has_lb && matches!(selected, Some(prefix::PrefixKind::AnchoredFwd(_))) {
             prefix::neg_lb_classes(&mut b, node_fwd_simpl)
@@ -1742,11 +1794,16 @@ impl Regex {
             None
         };
 
-        let need_nn_cycle = (hardened_opt && !has_bounded && fixed_length.is_none() && max_cap >= 64)
-            || initial_nullability == Nullability::ALWAYS;
+        let need_nn_cycle =
+            (hardened_opt && !has_bounded && fixed_length.is_none() && max_cap >= 64)
+                || initial_nullability == Nullability::ALWAYS;
         let nn_cycle = need_nn_cycle && fwd.has_nonnullable_cycle(&mut b, 256);
         let hardened = opts.force_linear
-            || (hardened_opt && !has_bounded && fixed_length.is_none() && max_cap >= 64 && nn_cycle);
+            || (hardened_opt
+                && !has_bounded
+                && fixed_length.is_none()
+                && max_cap >= 64
+                && nn_cycle);
         let find_all = compute_find_all(
             is_empty_lang,
             fwd_begin_anchored,
@@ -1756,7 +1813,8 @@ impl Regex {
             class_plus.is_some(),
             &selected,
         );
-        let build_rev_ts = cfg!(any(feature = "stream", feature = "diag")) || find_all.uses_rev_ts();
+        let build_rev_ts =
+            cfg!(any(feature = "stream", feature = "diag")) || find_all.uses_rev_ts();
         #[cfg(feature = "stream")]
         let ts_fwd_start = {
             let with_ts = b.mk_concat(NodeId::TS, node);
@@ -1777,13 +1835,22 @@ impl Regex {
             #[cfg(not(feature = "convergence_prefix"))]
             let _ = b_node;
             #[cfg(feature = "debug")]
-            eprintln!("[conv split] resume_node={:?} b_node={:?}", resume_node.map(|n| b.pp(n)), b_node.map(|n| b.pp(n)));
+            eprintln!(
+                "[conv split] resume_node={:?} b_node={:?}",
+                resume_node.map(|n| b.pp(n)),
+                b_node.map(|n| b.pp(n))
+            );
             let resume = match resume_node {
                 Some(node) => {
                     let pruned_node = rev_ts.state_nodes[rev_ts.pruned as usize];
                     let union = b.mk_union(node, pruned_node);
                     #[cfg(feature = "debug")]
-                    eprintln!("[conv resume build] node={} pruned_node={} union={}", b.pp(node), b.pp(pruned_node), b.pp(union));
+                    eprintln!(
+                        "[conv resume build] node={} pruned_node={} union={}",
+                        b.pp(node),
+                        b.pp(pruned_node),
+                        b.pp(union)
+                    );
                     rev_ts.get_or_register(&mut b, union)
                 }
                 None => 0,
@@ -1792,15 +1859,18 @@ impl Regex {
             let mut window = 0u32;
             #[cfg(feature = "convergence_prefix")]
             if resume != 0 {
-                let b_node = b_node.expect(
-                    "convergence prefix (resume != 0) must carry its right-side `b` node",
-                );
+                let b_node = b_node
+                    .expect("convergence prefix (resume != 0) must carry its right-side `b` node");
                 let b_max = b.get_min_max_length(b_node).1;
                 let fwd_window = if b_max == u32::MAX { 0 } else { b_max };
                 let rev_b_node = b.reverse(b_node)?;
                 let rev_b_node = b.normalize_rev(rev_b_node, 0)?;
                 let rev_window = b.get_min_max_length(rev_b_node).0;
-                window = if b_max == 0 { 0 } else { fwd_window.max(rev_window) };
+                window = if b_max == 0 {
+                    0
+                } else {
+                    fwd_window.max(rev_window)
+                };
                 conv_b = Some(ldfa::LDFA::new_fwd(&mut b, b_node, max_cap)?);
                 conv_prefix = true;
             }
@@ -1817,18 +1887,23 @@ impl Regex {
             stream::StreamInit {
                 start_node: node_fwd_simpl,
                 seek_fwd: ts_fwd.get_or_register(&mut b, fwd_pruned).into(),
-                seek_rev: rev_ts.as_mut().expect("stream builds rev_ts").get_or_register(&mut b, rev_pruned).into(),
+                seek_rev: rev_ts
+                    .as_mut()
+                    .expect("stream builds rev_ts")
+                    .get_or_register(&mut b, rev_pruned)
+                    .into(),
             }
         };
 
-        let star_loop =
-            initial_nullability == Nullability::ALWAYS && !has_lb && !nn_cycle;
+        let star_loop = initial_nullability == Nullability::ALWAYS && !has_lb && !nn_cycle;
 
         let needs_all = hardened || initial_nullability == Nullability::ALWAYS;
         let lin = needs_all.then(|| linear::Linear::new(&fwd));
 
         if b.take_unsupported_lb_fusion() {
-            return Err(Error::Algebra(resharp_algebra::ResharpError::UnsupportedPattern));
+            return Err(Error::Algebra(
+                resharp_algebra::ResharpError::UnsupportedPattern,
+            ));
         }
 
         let captures_dispatch =
@@ -1908,14 +1983,21 @@ impl Regex {
     #[cfg(feature = "diag")]
     #[allow(missing_docs)]
     pub fn node_count(&self) -> u32 {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner()).b.num_nodes()
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .b
+            .num_nodes()
     }
 
     #[cfg(feature = "diag")]
     #[allow(missing_docs)]
     pub fn dfa_stats(&self) -> (usize, usize) {
         let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        (inner.fwd.state_nodes.len(), inner.rev_ts.as_ref().map_or(0, |d| d.state_nodes.len()))
+        (
+            inner.fwd.state_nodes.len(),
+            inner.rev_ts.as_ref().map_or(0, |d| d.state_nodes.len()),
+        )
     }
 
     #[cfg(feature = "diag")]
@@ -1923,7 +2005,11 @@ impl Regex {
     pub fn fwd_dot(&self, max_states: usize) -> Result<String, Error> {
         use crate::ldfa::{DFA_DEAD, DFA_INITIAL};
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let RegexInner { ref mut b, ref mut fwd, .. } = *inner;
+        let RegexInner {
+            ref mut b,
+            ref mut fwd,
+            ..
+        } = *inner;
         let num_mt = fwd.minterms.len();
         let mut edges: Vec<(Sid, Sid, Vec<u8>)> = Vec::new();
         let mut order = vec![DFA_INITIAL];
@@ -1960,14 +2046,26 @@ impl Regex {
         let mut out = String::from("digraph G {\n  rankdir=LR;\n  node [shape=circle];\n");
         for &s in &order {
             let node = fwd.state_nodes[s as usize];
-            let shape = if b.nullability(node).0 != 0 { "doublecircle" } else { "circle" };
+            let shape = if b.nullability(node).0 != 0 {
+                "doublecircle"
+            } else {
+                "circle"
+            };
             let tags: Vec<String> = fwd.effects[fwd.effects_id[s as usize] as usize]
                 .iter()
                 .filter(|n| n.tag != resharp_algebra::nulls::NO_TAG && n.rel == 0)
                 .map(|n| n.tag.to_string())
                 .collect();
-            let tags = if tags.is_empty() { String::new() } else { format!(", tags=\"{}\"", tags.join(",")) };
-            out += &format!("  {} [shape={shape}, label=\"{}\"{tags}];\n", name(s), b.pp(node).replace('"', "\\\""));
+            let tags = if tags.is_empty() {
+                String::new()
+            } else {
+                format!(", tags=\"{}\"", tags.join(","))
+            };
+            out += &format!(
+                "  {} [shape={shape}, label=\"{}\"{tags}];\n",
+                name(s),
+                b.pp(node).replace('"', "\\\"")
+            );
         }
         for (s, t, bs) in edges {
             let esc = |c: u8| match c {
@@ -1990,7 +2088,13 @@ impl Regex {
                         k += 1;
                     }
                     parts += 1;
-                    out += &if k > j + 1 { format!("{}-{}", esc(bs[j]), esc(bs[k])) } else if k == j + 1 { format!("{}{}", esc(bs[j]), esc(bs[k])) } else { esc(bs[j]) };
+                    out += &if k > j + 1 {
+                        format!("{}-{}", esc(bs[j]), esc(bs[k]))
+                    } else if k == j + 1 {
+                        format!("{}{}", esc(bs[j]), esc(bs[k]))
+                    } else {
+                        esc(bs[j])
+                    };
                     j = k + 1;
                 }
                 (parts, out)
@@ -2002,9 +2106,17 @@ impl Regex {
                 format!("[^{}]", ranges(&rest).1)
             } else {
                 let (parts, s) = ranges(&bs);
-                if parts > 1 || s.contains('-') { format!("[{s}]") } else { s }
+                if parts > 1 || s.contains('-') {
+                    format!("[{s}]")
+                } else {
+                    s
+                }
             };
-            let label = if label.len() > 40 { format!("{{{} bytes}}", bs.len()) } else { label };
+            let label = if label.len() > 40 {
+                format!("{{{} bytes}}", bs.len())
+            } else {
+                label
+            };
             out += &format!("  {} -> {} [label=\"{label}\"];\n", name(s), name(t));
         }
         out += "}\n";
@@ -2031,10 +2143,18 @@ impl Regex {
             .skip_searchers
             .iter()
             .map(|s| match s {
-                crate::accel::Skipper::State(crate::accel::MintermSearchValue::Exact(_)) => "Exact".to_string(),
-                crate::accel::Skipper::State(crate::accel::MintermSearchValue::Range(r)) => format!("Range{:?}", r.ranges()),
-                crate::accel::Skipper::State(crate::accel::MintermSearchValue::SeqOffset(_)) => "SeqOffset".to_string(),
-                crate::accel::Skipper::State(crate::accel::MintermSearchValue::All) => "All".to_string(),
+                crate::accel::Skipper::State(crate::accel::MintermSearchValue::Exact(_)) => {
+                    "Exact".to_string()
+                }
+                crate::accel::Skipper::State(crate::accel::MintermSearchValue::Range(r)) => {
+                    format!("Range{:?}", r.ranges())
+                }
+                crate::accel::Skipper::State(crate::accel::MintermSearchValue::SeqOffset(_)) => {
+                    "SeqOffset".to_string()
+                }
+                crate::accel::Skipper::State(crate::accel::MintermSearchValue::All) => {
+                    "All".to_string()
+                }
                 crate::accel::Skipper::Prefix(_) => "Prefix".to_string(),
                 crate::accel::Skipper::Inner { .. } => "Inner".to_string(),
             })
@@ -2199,7 +2319,9 @@ impl Regex {
                 Some(prefix::PrefixKind::AnchoredFwdLb(fp)) => {
                     self.find_all_fwd_lb_prefix(fp, input)
                 }
-                _ => Err(Error::InternalError("FwdLbPrefix without AnchoredFwdLb prefix")),
+                _ => Err(Error::InternalError(
+                    "FwdLbPrefix without AnchoredFwdLb prefix",
+                )),
             },
         }
     }
@@ -2216,7 +2338,10 @@ impl Regex {
     #[cfg(feature = "experimental_capture_groups")]
     pub fn captures_all(&self, input: &[u8]) -> Result<CapturesAll<'_>, Error> {
         if let Some(slots) = self.captures_full_span(input)? {
-            return Ok(CapturesAll { names: &self.group_names, slots });
+            return Ok(CapturesAll {
+                names: &self.group_names,
+                slots,
+            });
         }
         let matches = self.find_all(input)?;
         self.captures_of(input, &matches)
@@ -2233,14 +2358,22 @@ impl Regex {
             slots.push(Some((m.start, m.end)));
             self.captures_into(inner, input, m.start, m.end, &mut slots)?;
             if slots.len() - base != stride {
-                return Err(Error::InternalError("capture slot count does not match group count"));
+                return Err(Error::InternalError(
+                    "capture slot count does not match group count",
+                ));
             }
         }
-        Ok(CapturesAll { names: &self.group_names, slots })
+        Ok(CapturesAll {
+            names: &self.group_names,
+            slots,
+        })
     }
 
     #[cfg(feature = "experimental_capture_groups")]
-    fn captures_full_span(&self, input: &[u8]) -> Result<Option<Vec<Option<(usize, usize)>>>, Error> {
+    fn captures_full_span(
+        &self,
+        input: &[u8],
+    ) -> Result<Option<Vec<Option<(usize, usize)>>>, Error> {
         if !self.full_anchored
             || input.is_empty()
             || !matches!(self.captures_dispatch, captures::CaptureDispatch::Dfa)
@@ -2251,13 +2384,30 @@ impl Regex {
         inner.capture_dfa.begin_input(input);
         let mut slots = Vec::with_capacity(self.group_names.len());
         slots.push(Some((0, input.len())));
-        let RegexInner { ref mut b, ref mut capture_dfa, ref skeleton, capture_root, .. } = *inner;
-        let ran = pparse::run_captures(b, capture_dfa, capture_root, skeleton.as_ref(), input, 0, input.len(), &mut slots)?;
+        let RegexInner {
+            ref mut b,
+            ref mut capture_dfa,
+            ref skeleton,
+            capture_root,
+            ..
+        } = *inner;
+        let ran = pparse::run_captures(
+            b,
+            capture_dfa,
+            capture_root,
+            skeleton.as_ref(),
+            input,
+            0,
+            input.len(),
+            &mut slots,
+        )?;
         if !ran {
             return Ok(None);
         }
         if slots.len() != self.group_names.len() {
-            return Err(Error::InternalError("capture slot count does not match group count"));
+            return Err(Error::InternalError(
+                "capture slot count does not match group count",
+            ));
         }
         Ok(Some(slots))
     }
@@ -2293,7 +2443,16 @@ impl Regex {
             capture_root,
             ..
         } = *inner;
-        pparse::extract_captures(b, capture_dfa, capture_root, skeleton.as_ref(), input, begin, end, spans)
+        pparse::extract_captures(
+            b,
+            capture_dfa,
+            capture_root,
+            skeleton.as_ref(),
+            input,
+            begin,
+            end,
+            spans,
+        )
     }
 
     /// group names, indexed like [`Captures`]. `None` for entry 0 and for
@@ -2323,7 +2482,10 @@ impl Regex {
 
 fn push_end_zero_width(matches: &mut Vec<Match>, len: usize) {
     if matches.last().map(|m| m.start) != Some(len) {
-        matches.push(Match { start: len, end: len });
+        matches.push(Match {
+            start: len,
+            end: len,
+        });
     }
 }
 
@@ -2410,9 +2572,7 @@ fn compute_find_all(
     match prefix {
         Some(prefix::PrefixKind::AnchoredFwd(_)) => FindAll::FwdPrefix,
         Some(prefix::PrefixKind::AnchoredFwdLb(_)) => FindAll::FwdLbPrefix,
-        Some(prefix::PrefixKind::AnchoredRev | prefix::PrefixKind::PotentialStart) => {
-            FindAll::Dfa
-        }
+        Some(prefix::PrefixKind::AnchoredRev | prefix::PrefixKind::PotentialStart) => FindAll::Dfa,
         _ => {
             if has_bounded {
                 FindAll::Bounded
@@ -2432,8 +2592,8 @@ pub(crate) fn find_inner_literal(
     Vec<resharp_algebra::solver::TSetId>,
     resharp_algebra::solver::TSetId,
 )> {
-    use resharp_algebra::NodeId;
     use resharp_algebra::solver::TSetId;
+    use resharp_algebra::NodeId;
 
     if search_start == NodeId::BOT || b.get_min_max_length(search_start).0 == 0 {
         return None;
@@ -2517,11 +2677,7 @@ pub(crate) fn find_inner_literal(
     }
     let run: Vec<TSetId> = (i_lo..=i_hi).map(|k| spine[k].1.pred_tset(b)).collect();
     let anchor_set = run[0];
-    let l_rep = run
-        .iter()
-        .copied()
-        .min_by_key(|&s| set_freq(b, s))
-        .unwrap();
+    let l_rep = run.iter().copied().min_by_key(|&s| set_freq(b, s)).unwrap();
 
     let mut j = i_lo;
     while j > 0 {
@@ -2599,7 +2755,9 @@ impl Regex {
     #[allow(missing_docs)]
     pub fn fwd_effects_debug(&self) -> String {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let RegexInner { ref mut b, ref fwd, .. } = *inner;
+        let RegexInner {
+            ref mut b, ref fwd, ..
+        } = *inner;
         let mut out = String::new();
         for (i, &eid) in fwd.effects_id.iter().enumerate() {
             if eid != 0 {
@@ -2609,7 +2767,14 @@ impl Regex {
                     .collect();
                 let node = fwd.state_nodes.get(i).copied();
                 let pp = node.map(|n| b.pp(n)).unwrap_or_default();
-                out += &format!("  state[{}] node={:?}({}) eid={} nulls=[{}]\n", i, node, pp, eid, nulls.join(", "));
+                out += &format!(
+                    "  state[{}] node={:?}({}) eid={} nulls=[{}]\n",
+                    i,
+                    node,
+                    pp,
+                    eid,
+                    nulls.join(", ")
+                );
             }
         }
         out
@@ -2640,7 +2805,13 @@ impl Regex {
         inner.nulls.clear();
         #[cfg(feature = "convergence_prefix")]
         {
-            let RegexInner { rev_ts, b, nulls, conv_b, .. } = &mut *inner;
+            let RegexInner {
+                rev_ts,
+                b,
+                nulls,
+                conv_b,
+                ..
+            } = &mut *inner;
             rev_ts
                 .as_mut()
                 .expect(REV_TS_NOT_BUILT)
@@ -2661,7 +2832,10 @@ impl Regex {
     #[allow(missing_docs)]
     pub fn scan_fwd_debug(&self, input: &[u8], pos: usize) -> Option<usize> {
         let inner = &mut *self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner.fwd.scan_fwd_optional(&mut inner.b, pos, input).unwrap()
+        inner
+            .fwd
+            .scan_fwd_optional(&mut inner.b, pos, input)
+            .unwrap()
     }
 
     #[cfg(feature = "diag")]
@@ -2936,7 +3110,9 @@ impl Regex {
                 ref mut lin,
                 ..
             } = *inner;
-            let lin = lin.as_mut().expect("all-matches scanner initialized for always_nullable");
+            let lin = lin
+                .as_mut()
+                .expect("all-matches scanner initialized for always_nullable");
             fwd.scan_fwd_linear::<true>(b, lin, input, &StartPositions::new(), matches)?;
             push_end_zero_width(matches, input.len());
             return Ok(matches.clone());
@@ -2948,13 +3124,33 @@ impl Regex {
         {
             #[cfg(feature = "convergence_prefix")]
             {
-                let RegexInner { rev_ts, b, nulls, conv_b, .. } = &mut *inner;
-                rev_ts.as_mut().expect(REV_TS_NOT_BUILT).collect_rev(b, input.len() - 1, input, nulls, conv_b.as_mut())?;
+                let RegexInner {
+                    rev_ts,
+                    b,
+                    nulls,
+                    conv_b,
+                    ..
+                } = &mut *inner;
+                rev_ts.as_mut().expect(REV_TS_NOT_BUILT).collect_rev(
+                    b,
+                    input.len() - 1,
+                    input,
+                    nulls,
+                    conv_b.as_mut(),
+                )?;
             }
             #[cfg(not(feature = "convergence_prefix"))]
             {
-                let RegexInner { rev_ts, b, nulls, .. } = &mut *inner;
-                rev_ts.as_mut().expect(REV_TS_NOT_BUILT).collect_rev(b, input.len() - 1, input, nulls, None)?;
+                let RegexInner {
+                    rev_ts, b, nulls, ..
+                } = &mut *inner;
+                rev_ts.as_mut().expect(REV_TS_NOT_BUILT).collect_rev(
+                    b,
+                    input.len() - 1,
+                    input,
+                    nulls,
+                    None,
+                )?;
             }
         }
 
@@ -2974,7 +3170,9 @@ impl Regex {
                 ref nulls,
                 ..
             } = *inner;
-            let lin = lin.as_mut().expect("all-matches scanner initialized for hardened");
+            let lin = lin
+                .as_mut()
+                .expect("all-matches scanner initialized for hardened");
             fwd.scan_fwd_linear::<false>(b, lin, input, nulls, matches)?;
             return Ok(matches.clone());
         }
@@ -2983,7 +3181,7 @@ impl Regex {
             let fl = fl as usize;
             let mut last_end = 0;
             for start in inner.nulls.positions_asc() {
-                if start >= last_end  {
+                if start >= last_end {
                     inner.matches.push(Match {
                         start,
                         end: start + fl,
@@ -3019,13 +3217,18 @@ impl Regex {
         }
         if self.fwd_lb_stripped {
             // ugly scenario for find_anchored, easier to reject it than to special case it
-            return Err(Error::Algebra(resharp_algebra::ResharpError::UnsupportedPattern))
+            return Err(Error::Algebra(
+                resharp_algebra::ResharpError::UnsupportedPattern,
+            ));
         }
         if input.len() < self.min_length as usize {
             return Ok(None);
         }
         let inner = &mut *self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        Ok(inner.fwd.scan_fwd_optional(&mut inner.b, 0, input)?.map(|end| Match { start: 0, end }))
+        Ok(inner
+            .fwd
+            .scan_fwd_optional(&mut inner.b, 0, input)?
+            .map(|end| Match { start: 0, end }))
     }
 
     /// whether the whole input matches the pattern, i.e. a match spanning
@@ -3053,7 +3256,6 @@ impl Regex {
             .scan_rev_from(b, len, 0, input)?
             .map(|start| Match { start, end: len }))
     }
-
 }
 
 #[cfg(test)]

@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 
 use resharp_algebra::nulls::{
-    push_null_desc, StartPositions, EID_BEGIN0, EID_CENTER0, EID_END0, EID_NONE, NullState, Nullability,
+    push_null_desc, NullState, Nullability, StartPositions, EID_BEGIN0, EID_CENTER0, EID_END0,
+    EID_NONE,
 };
 use resharp_algebra::{NodeId, RegexBuilder};
 
 use crate::accel::{MintermSearchValue, Skipper};
-use crate::ldfa::{dfa_delta, DFA_DEAD, DFA_MISSING, NO_MATCH, Sid};
+use crate::ldfa::{dfa_delta, Sid, DFA_DEAD, DFA_MISSING, NO_MATCH};
 
 pub(crate) struct ScanTables {
     pub(crate) center_table: *const Sid,
@@ -329,7 +330,9 @@ pub(crate) fn collect_rev<const EARLY_EXIT: bool, const SKIP: bool>(
                 return Ok((curr, pos, true));
             }
             #[cfg(feature = "debug")]
-            eprintln!("[collect_rev step] curr={curr} pos_after_decrement={pos} mt={mt} next={next}");
+            eprintln!(
+                "[collect_rev step] curr={curr} pos_after_decrement={pos} mt={mt} next={next}"
+            );
             curr = next as u32;
             let eid = *center_effect_id.add(curr as usize); // bounds: see `register_state`
             if eid != EID_NONE as _ {
@@ -471,13 +474,8 @@ pub(crate) fn scan_fwd_verify<const SKIP: bool>(
             unsafe {
                 let mt = *minterms_lookup.add(*data.add(pos) as usize) as u32;
                 if has_prev {
-                    max_end = fwd_update::<false>(
-                        center_effect_id,
-                        effects,
-                        prev_state,
-                        pos,
-                        max_end,
-                    );
+                    max_end =
+                        fwd_update::<false>(center_effect_id, effects, prev_state, pos, max_end);
                 }
                 let delta = dfa_delta(curr, mt, mt_log);
                 let next = *center_table.add(delta);
@@ -575,10 +573,15 @@ pub(crate) fn scan_fwd_first_null<const SKIP: bool>(
             }
             pos += 1;
             let eid = unsafe { *effects_id.add(curr as usize) as u32 }; // bounds: see `register_state`
-            if eid != 0 && eid != EID_BEGIN0 && eid != EID_END0
-                && (eid == EID_CENTER0 || unsafe {
-                    (*t.effects.add(eid as usize)).iter().any(|n| n.mask.has(Nullability::CENTER))
-                })
+            if eid != 0
+                && eid != EID_BEGIN0
+                && eid != EID_END0
+                && (eid == EID_CENTER0
+                    || unsafe {
+                        (*t.effects.add(eid as usize))
+                            .iter()
+                            .any(|n| n.mask.has(Nullability::CENTER))
+                    })
             {
                 return (curr, pos, true, false);
             }
@@ -652,8 +655,7 @@ pub(crate) fn scan_fwd<const SKIP: bool>(
                     }
                 }
             }
-            max_end =
-                fwd_update::<false>(center_effect_id, effects, l_state, l_pos, max_end);
+            max_end = fwd_update::<false>(center_effect_id, effects, l_state, l_pos, max_end);
             let mt = *minterms_lookup.add(*data.add(l_pos) as usize) as u32;
             let delta = dfa_delta(l_state, mt, mt_log);
             let next = *center_table.add(delta) as u32;
@@ -695,7 +697,14 @@ pub(crate) fn register_state(
     let eff_id = b.get_nulls_id(node);
     let eid = b.center_nulls_id(eff_id);
     #[cfg(feature = "debug")]
-    eprintln!("[register_state] sid={sid} node={} eff_id={} eid={} full_vec={:?} center_vec={:?}", b.pp(node), eff_id.0, eid.0, b.nulls_entry_vec(eff_id.0), b.nulls_entry_vec(eid.0));
+    eprintln!(
+        "[register_state] sid={sid} node={} eff_id={} eid={} full_vec={:?} center_vec={:?}",
+        b.pp(node),
+        eff_id.0,
+        eid.0,
+        b.nulls_entry_vec(eff_id.0),
+        b.nulls_entry_vec(eid.0)
+    );
     if sid as usize >= effects_id.len() {
         effects_id.resize(sid as usize + 1, 0u16);
     }

@@ -14,7 +14,7 @@ such patterns are covered by heuristic checks in the parser
 
 Guarantees **linear matching for all patterns and all match-collecting APIs** (`find_all`, etc.) in O(N·S), where N is input length and S is DFA states. The default engine is linear on the vast majority of patterns but can go quadratic on `find_all` when a pattern produces dense reverse-scan candidates. Hardened mode rules that out unconditionally.
 
-`is_match` is **always linear** in the default engine too. It short-circuits on the first match and never runs the reverse pass, so hardened mode is only relevant when you are collecting matches.
+`is_match` is **always linear** in the default engine too. It short-circuits on the first match.
 
 ```rust
 let re = resharp::Regex::with_options(

@@ -12,8 +12,18 @@ fn stream_matches_find_all_for_zero_rep_group_intersection() {
         (r"((?<=b+){2}&(\n{2,}\w{1,3}){0}^{0})", &b"b"[..]),
     ] {
         let re = Regex::new(pat).unwrap();
-        let fa: Vec<[usize; 2]> = re.find_all(hay).unwrap().iter().map(|m| [m.start, m.end]).collect();
-        let st: Vec<[usize; 2]> = re.stream(hay).unwrap().iter().map(|m| [m.start, m.end]).collect();
+        let fa: Vec<[usize; 2]> = re
+            .find_all(hay)
+            .unwrap()
+            .iter()
+            .map(|m| [m.start, m.end])
+            .collect();
+        let st: Vec<[usize; 2]> = re
+            .stream(hay)
+            .unwrap()
+            .iter()
+            .map(|m| [m.start, m.end])
+            .collect();
         assert_eq!(st, fa, "stream vs find_all diverge for {pat:?} on {hay:?}");
     }
 }
@@ -27,13 +37,13 @@ fn direct_no_catch() {
 #[test]
 fn stream_no_panic_on_extended_operators() {
     let cases: &[(&str, &[u8])] = &[
-        ("a&b",             b"aaa"),
-        ("(a*&b)",          b"aaa"),
-        ("( &c)",           b"aaa"),
-        ("((?<! )\\D)",     b"abc"),
-        ("((?![\\w])1)",    b"111"),
-        ("((?!a) )+",       b"   "),
-        ("\\z\\A.*",        b"abc"),
+        ("a&b", b"aaa"),
+        ("(a*&b)", b"aaa"),
+        ("( &c)", b"aaa"),
+        ("((?<! )\\D)", b"abc"),
+        ("((?![\\w])1)", b"111"),
+        ("((?!a) )+", b"   "),
+        ("\\z\\A.*", b"abc"),
     ];
     for &(pat, hay) in cases {
         let re = Regex::new(pat).unwrap();
@@ -45,10 +55,10 @@ fn stream_no_panic_on_extended_operators() {
 #[test]
 fn stream_nonempty_when_is_match_true() {
     let cases: &[(&str, &[u8])] = &[
-        (r"\A\z?",  b"a"),
+        (r"\A\z?", b"a"),
         (r"(?<!b)", b"b"),
-        (r"\Bb",    b"ab"),
-        (r"^\D*",   b"abc"),
+        (r"\Bb", b"ab"),
+        (r"^\D*", b"abc"),
     ];
     for &(pat, hay) in cases {
         let re = Regex::new(pat).unwrap();
@@ -72,9 +82,22 @@ fn stream_matches_find_all_for_zero_width_patterns() {
         (r"(?<=b+){2}", "b"),
     ] {
         let re = Regex::new(p).unwrap();
-        let fa: Vec<[usize;2]> = re.find_all(inp.as_bytes()).unwrap().iter().map(|m|[m.start,m.end]).collect();
-        let st: Vec<[usize;2]> = re.stream(inp.as_bytes()).unwrap().iter().map(|m|[m.start,m.end]).collect();
-        assert_eq!(st, fa, "stream must match find_all for zero-width {p} on {inp}");
+        let fa: Vec<[usize; 2]> = re
+            .find_all(inp.as_bytes())
+            .unwrap()
+            .iter()
+            .map(|m| [m.start, m.end])
+            .collect();
+        let st: Vec<[usize; 2]> = re
+            .stream(inp.as_bytes())
+            .unwrap()
+            .iter()
+            .map(|m| [m.start, m.end])
+            .collect();
+        assert_eq!(
+            st, fa,
+            "stream must match find_all for zero-width {p} on {inp}"
+        );
     }
 }
 

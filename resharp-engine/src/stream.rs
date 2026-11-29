@@ -1,4 +1,8 @@
-use crate::{accel, ldfa::{self, Sid}, prefix, Error, Match, Nullability, Regex};
+use crate::{
+    accel,
+    ldfa::{self, Sid},
+    prefix, Error, Match, Nullability, Regex,
+};
 use resharp_algebra::nulls::{EID_ALWAYS0, EID_BEGIN0, EID_CENTER0, EID_END0, EID_NONE};
 
 fn collect_valid_ends(dfa: &ldfa::LDFA, state: u32, pos: usize, len: usize, out: &mut Vec<usize>) {
@@ -23,9 +27,15 @@ fn collect_valid_ends(dfa: &ldfa::LDFA, state: u32, pos: usize, len: usize, out:
             }
         }
         _ => {
-            let ctx = if pos == len { Nullability::END } else { Nullability::CENTER };
+            let ctx = if pos == len {
+                Nullability::END
+            } else {
+                Nullability::CENTER
+            };
             for n in &dfa.effects[eid as usize] {
-                let Some(e) = pos.checked_sub(n.rel as usize) else { continue };
+                let Some(e) = pos.checked_sub(n.rel as usize) else {
+                    continue;
+                };
                 if n.mask.has(ctx) {
                     out.push(e);
                 }
@@ -281,7 +291,11 @@ fn try_emit_step<const REV: bool, F: FnMut(usize, usize)>(
             continue;
         }
         emit(m_start, match_end);
-        *skip_until = if match_end > m_start { match_end } else { match_end + 1 };
+        *skip_until = if match_end > m_start {
+            match_end
+        } else {
+            match_end + 1
+        };
         resume = Some(match_end);
     }
     Ok(resume)
@@ -453,7 +467,9 @@ impl Regex {
         let begin_nullable = self.initial_nullability.has(Nullability::BEGIN);
         let fwd_prefix = self.stream_cache.fwd_prefix.get().unwrap().as_ref();
         let inner = &mut *self.inner.lock().unwrap();
-        stream_general::<false, false, _>(inner, fwd_prefix, begin_nullable, input, |_, e| on_match(e))
+        stream_general::<false, false, _>(inner, fwd_prefix, begin_nullable, input, |_, e| {
+            on_match(e)
+        })
     }
 }
 
@@ -559,7 +575,10 @@ impl Regex {
                 .copied()
                 .unwrap_or(0);
             if sid != 0 {
-                let accel::Skipper::State(s) = &inner.fwd_ts.skip_searchers[sid as usize - 1] else { unreachable!() };
+                let accel::Skipper::State(s) = &inner.fwd_ts.skip_searchers[sid as usize - 1]
+                else {
+                    unreachable!()
+                };
                 match s.find_fwd(&input[pos..end]) {
                     Some(off) => pos += off,
                     None => return Ok(None),
@@ -642,7 +661,12 @@ impl Regex {
                 .copied()
                 .unwrap_or(0);
             if sid != 0 {
-                if let accel::Skipper::State(s) = &inner.rev_ts.as_ref().expect("stream builds rev_ts").skip_searchers[sid as usize - 1] {
+                if let accel::Skipper::State(s) = &inner
+                    .rev_ts
+                    .as_ref()
+                    .expect("stream builds rev_ts")
+                    .skip_searchers[sid as usize - 1]
+                {
                     match s.find_rev(&input[..pos]) {
                         Some(idx) => pos = idx + 1,
                         None => return Ok(None),
@@ -652,8 +676,7 @@ impl Regex {
             pos -= 1;
             let rev = inner.rev_ts.as_mut().expect("stream builds rev_ts");
             let mt = rev.mt_lookup[input[pos] as usize] as u32;
-            let next = rev
-                .lazy_transition(&mut inner.b, state as Sid, mt)? as u32;
+            let next = rev.lazy_transition(&mut inner.b, state as Sid, mt)? as u32;
             if next == ldfa::DFA_DEAD as u32 {
                 state = rev_initial_state;
                 transitioned = false;

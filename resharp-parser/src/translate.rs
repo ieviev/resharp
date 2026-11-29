@@ -30,7 +30,10 @@ impl Default for TranslatorBuilder {
 
 impl TranslatorBuilder {
     pub fn new() -> Self {
-        Self { unicode: true, case_insensitive: false }
+        Self {
+            unicode: true,
+            case_insensitive: false,
+        }
     }
 
     pub fn unicode(&mut self, yes: bool) -> &mut Self {
@@ -44,7 +47,10 @@ impl TranslatorBuilder {
     }
 
     pub fn build(&self) -> Translator {
-        Translator { unicode: self.unicode, case_insensitive: self.case_insensitive }
+        Translator {
+            unicode: self.unicode,
+            case_insensitive: self.case_insensitive,
+        }
     }
 }
 
@@ -108,10 +114,14 @@ impl Translator {
     fn bracketed(&self, c: &ast::ClassBracketed) -> Result<Hir, TranslateError> {
         if self.unicode {
             let cls = self.unicode_set(set_item(&c.kind)?)?;
-            Ok(Hir::class(Class::Unicode(self.fold_negate_unicode(cls, c.negated))))
+            Ok(Hir::class(Class::Unicode(
+                self.fold_negate_unicode(cls, c.negated),
+            )))
         } else {
             let cls = self.bytes_set(set_item(&c.kind)?)?;
-            Ok(Hir::class(Class::Bytes(self.fold_negate_bytes(cls, c.negated))))
+            Ok(Hir::class(Class::Bytes(
+                self.fold_negate_bytes(cls, c.negated),
+            )))
         }
     }
 
@@ -122,9 +132,7 @@ impl Translator {
             ClassSetItem::Range(x) => {
                 ClassUnicode::new([ClassUnicodeRange::new(x.start.c, x.end.c)])
             }
-            ClassSetItem::Ascii(x) => {
-                self.fold_negate_unicode(ascii_unicode(&x.kind), x.negated)
-            }
+            ClassSetItem::Ascii(x) => self.fold_negate_unicode(ascii_unicode(&x.kind), x.negated),
             ClassSetItem::Perl(x) => {
                 let mut cls = perl_unicode(&x.kind);
                 if x.negated {
@@ -212,7 +220,9 @@ impl Translator {
     fn unicode_prop(&self, c: &ast::ClassUnicode) -> Result<ClassUnicode, TranslateError> {
         use regex_syntax::hir::{translate::TranslatorBuilder as RegexBuilder, HirKind};
         let mut builder = RegexBuilder::new();
-        builder.unicode(self.unicode).case_insensitive(self.case_insensitive);
+        builder
+            .unicode(self.unicode)
+            .case_insensitive(self.case_insensitive);
         let hir = builder
             .build()
             .translate("", &Ast::class_unicode(c.clone()))
@@ -283,7 +293,11 @@ fn ascii_unicode(kind: &ClassAsciiKind) -> ClassUnicode {
 }
 
 fn ascii_bytes(kind: &ClassAsciiKind) -> ClassBytes {
-    ClassBytes::new(ascii_ranges(kind).iter().map(|&(s, e)| ClassBytesRange::new(s, e)))
+    ClassBytes::new(
+        ascii_ranges(kind)
+            .iter()
+            .map(|&(s, e)| ClassBytesRange::new(s, e)),
+    )
 }
 
 fn ascii_ranges(kind: &ClassAsciiKind) -> &'static [(u8, u8)] {

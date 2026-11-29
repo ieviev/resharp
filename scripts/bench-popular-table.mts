@@ -197,6 +197,8 @@ const md = [
     "",
     `CPU: ${cpuModel()}`,
     "",
+    "`\\*` resharp runs an equivalent rewritten pattern; see the pattern pairs in popular-crates.rs.",
+    "",
     "### Scan (find_all over a 1 MiB haystack), throughput",
     "",
     table(rows, "scan", "thrpt", patterns, NON_LOOKAROUND_ENGINES, (p) => !lookaround.has(p)),

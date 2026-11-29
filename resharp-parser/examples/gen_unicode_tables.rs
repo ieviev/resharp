@@ -2,8 +2,12 @@ use regex_syntax::hir::{Class, ClassUnicode, ClassUnicodeRange, HirKind};
 
 fn fold_extras(c: char) -> Vec<char> {
     let mut cls = ClassUnicode::new([ClassUnicodeRange::new(c, c)]);
-    cls.try_case_fold_simple().expect("regex-syntax built with unicode-case");
-    cls.iter().flat_map(|r| r.start()..=r.end()).filter(|&d| d != c).collect()
+    cls.try_case_fold_simple()
+        .expect("regex-syntax built with unicode-case");
+    cls.iter()
+        .flat_map(|r| r.start()..=r.end())
+        .filter(|&d| d != c)
+        .collect()
 }
 
 fn perl_ranges(pattern: &str) -> Vec<(char, char)> {
@@ -43,7 +47,11 @@ fn main() {
         &extras,
     );
     println!();
-    for (name, pat) in [("PERL_WORD", r"\w"), ("PERL_DIGIT", r"\d"), ("PERL_SPACE", r"\s")] {
+    for (name, pat) in [
+        ("PERL_WORD", r"\w"),
+        ("PERL_DIGIT", r"\d"),
+        ("PERL_SPACE", r"\s"),
+    ] {
         let ranges = perl_ranges(pat);
         emit_pairs(name, None, &ranges);
         println!();

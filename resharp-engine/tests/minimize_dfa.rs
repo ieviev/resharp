@@ -29,7 +29,11 @@ fn accepts(b: &RegexBuilder, d: &MinDfa, w: &[u8], at_end: bool) -> bool {
         assert_eq!(hits.len(), 1, "byte {c} must lead to exactly one state");
         s = hits[0];
     }
-    if at_end { d.states[s].accepting_at_end } else { d.states[s].accepting }
+    if at_end {
+        d.states[s].accepting_at_end
+    } else {
+        d.states[s].accepting
+    }
 }
 
 #[test]
@@ -105,7 +109,12 @@ fn anchors_split_states_by_location_kind() {
         (r"~(a\z)", Box::new(|w, e| !(e && w == b"a"))),
         (r"\A\z", Box::new(|w, e| e && w.is_empty())),
         (r"a\Ab|b", Box::new(|w, _| w == b"b")),
-        (r"(a|b)*b\z", Box::new(|w, e| e && w.last() == Some(&b'b') && w.iter().all(|&c| c == b'a' || c == b'b'))),
+        (
+            r"(a|b)*b\z",
+            Box::new(|w, e| {
+                e && w.last() == Some(&b'b') && w.iter().all(|&c| c == b'a' || c == b'b')
+            }),
+        ),
     ];
     for (pattern, member) in cases {
         let want = nerode(5, &member);
@@ -113,7 +122,11 @@ fn anchors_split_states_by_location_kind() {
         assert_eq!(d.minimal(), want, "{pattern}");
         for w in words(b"abc", 5) {
             for at_end in [false, true] {
-                assert_eq!(accepts(&b, &d, &w, at_end), member(&w, at_end), "{pattern} on {w:?}, end={at_end}");
+                assert_eq!(
+                    accepts(&b, &d, &w, at_end),
+                    member(&w, at_end),
+                    "{pattern} on {w:?}, end={at_end}"
+                );
             }
         }
     }

@@ -37,6 +37,9 @@ root is unaffected.
   leftmost-longest vs leftmost-greedy only changes match length, never
   existence. resharp runs in `UnicodeMode::Ascii` and regex runs with
   `.unicode(false)`.
+- **`simd_diff`** -- differential `find_all` between the SIMD-prefilter-accelerated
+  path and the scalar path (`force_scalar_scope`) on the same pattern and
+  haystack.
 
 ## Running
 

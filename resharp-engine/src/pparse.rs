@@ -36,15 +36,24 @@ impl CaptureParser {
         }
         let max_real_tag = crate::captures::max_capture_tag(b, root)?;
         let num_groups = (max_real_tag / 2) as usize;
-        let num_tags = if max_real_tag == 0 { 2 } else { max_real_tag + 1 };
+        let num_tags = if max_real_tag == 0 {
+            2
+        } else {
+            max_real_tag + 1
+        };
         let s = (num_groups, num_tags);
         self.setup = Some(s);
         Ok(s)
     }
 }
 
-fn group_spans(v: &[usize], num_groups: usize) -> impl Iterator<Item = Option<(usize, usize)>> + '_ {
-    v[2..2 * num_groups + 2].chunks_exact(2).map(|p| pair_span(p[0], p[1]))
+fn group_spans(
+    v: &[usize],
+    num_groups: usize,
+) -> impl Iterator<Item = Option<(usize, usize)>> + '_ {
+    v[2..2 * num_groups + 2]
+        .chunks_exact(2)
+        .map(|p| pair_span(p[0], p[1]))
 }
 
 fn pair_span(open: usize, close: usize) -> Option<(usize, usize)> {
@@ -70,7 +79,9 @@ pub(crate) fn run_captures(
         return Err(Error::InternalError("missing capture skeleton"));
     };
     if pp.input_scope != Some((input.as_ptr() as usize, input.len())) {
-        return Err(Error::InternalError("capture extraction outside a declared input scope"));
+        return Err(Error::InternalError(
+            "capture extraction outside a declared input scope",
+        ));
     }
     if pp.tder.is_none() {
         pp.tder = Some(TagDer::compile(b, sk, num_groups, pp.max_cap)?);

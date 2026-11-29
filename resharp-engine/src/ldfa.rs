@@ -2,21 +2,21 @@ use std::collections::{HashMap, HashSet};
 
 use rustc_hash::FxHashMap;
 
-use resharp_algebra::nulls::{
-    EID_ALWAYS0, EID_BEGIN0, EID_CENTER0, EID_END0, EID_NONE, NullState, Nullability,
-    StartPositions, NullsId, collect_nulls,
-};
 pub(crate) use resharp_algebra::nulls::has_any_null;
+use resharp_algebra::nulls::{
+    collect_nulls, NullState, Nullability, NullsId, StartPositions, EID_ALWAYS0, EID_BEGIN0,
+    EID_CENTER0, EID_END0, EID_NONE,
+};
 use resharp_algebra::solver::{Solver, TSetId};
 use resharp_algebra::{NodeId, RegexBuilder};
 
 use crate::accel::{MintermSearchValue, Skipper};
 use crate::minterms::{collect_sets, collect_tregex_leaves, transition_term, PartitionTree};
+pub(crate) use crate::scan::{collect_max_fwd, collect_max_rev};
 use crate::scan::{
     collect_rev, collect_rev_complex, fwd_update, register_state, scan_fwd, scan_fwd_first_null,
     scan_fwd_verify, ScanTables,
 };
-pub(crate) use crate::scan::{collect_max_fwd, collect_max_rev};
 use crate::{Error, Match};
 
 pub const NO_MATCH: usize = usize::MAX;
@@ -64,7 +64,11 @@ pub(crate) fn context_at(pos: usize, len: usize) -> Nullability {
 }
 
 pub(crate) fn center_or_end(at_end: bool) -> Nullability {
-    if at_end { Nullability::END } else { Nullability::CENTER }
+    if at_end {
+        Nullability::END
+    } else {
+        Nullability::CENTER
+    }
 }
 
 fn advancing_branches(b: &mut RegexBuilder, node: NodeId) -> Vec<(TSetId, NodeId)> {
@@ -745,7 +749,10 @@ impl LDFA {
         let chain = best?;
         let byte_sets_raw: Vec<Vec<u8>> =
             chain.iter().map(|&s| b.solver().collect_bytes(s)).collect();
-        if byte_sets_raw.iter().any(|bs| bs.is_empty() || bs.len() > 64) {
+        if byte_sets_raw
+            .iter()
+            .any(|bs| bs.is_empty() || bs.len() > 64)
+        {
             return None;
         }
         let not_s0 = b.solver().not_id(chain[0]);
@@ -754,9 +761,9 @@ impl LDFA {
         let bound = if bound_bytes.is_empty() {
             None
         } else if bound_bytes.len() <= 3 {
-            Some(crate::accel::SeqBound::Bytes(crate::simd::RevSearchBytes::new(
-                bound_bytes,
-            )))
+            Some(crate::accel::SeqBound::Bytes(
+                crate::simd::RevSearchBytes::new(bound_bytes),
+            ))
         } else {
             let tset = crate::accel::TSet::from_bytes(&bound_bytes);
             let ranges: Vec<(u8, u8)> = Solver::pp_collect_ranges(&tset).into_iter().collect();
@@ -914,8 +921,7 @@ impl LDFA {
         end: usize,
         max_end: usize,
     ) -> (u32, usize, usize, bool) {
-        let r = self.dispatch_scan_fwd_raw(tables, curr, pos, end, max_end);
-        r
+        self.dispatch_scan_fwd_raw(tables, curr, pos, end, max_end)
     }
 
     #[inline(always)]
@@ -961,8 +967,7 @@ impl LDFA {
         end: usize,
         max_end: usize,
     ) -> (u32, usize, usize, bool) {
-        let r = self.dispatch_scan_fwd_verify_raw(tables, curr, pos, end, max_end);
-        r
+        self.dispatch_scan_fwd_verify_raw(tables, curr, pos, end, max_end)
     }
 
     #[inline(always)]
@@ -1014,7 +1019,15 @@ impl LDFA {
         pending_entry: &mut usize,
     ) -> Result<(u32, usize, bool), Error> {
         let r = self.dispatch_collect_rev_raw::<EARLY_EXIT>(
-            tables, curr, pos, data, nulls, b, conv_b, prev_entry, pending_entry,
+            tables,
+            curr,
+            pos,
+            data,
+            nulls,
+            b,
+            conv_b,
+            prev_entry,
+            pending_entry,
         )?;
         Ok(r)
     }
@@ -1072,8 +1085,16 @@ impl LDFA {
         data: &[u8],
     ) -> Result<Option<usize>, Error> {
         if pos_begin >= data.len() {
-            let query = if pos_begin == 0 { Nullability::EMPTYSTRING } else { Nullability::END };
-            let max_end = if self.initial_nullability.has(query) { pos_begin } else { NO_MATCH };
+            let query = if pos_begin == 0 {
+                Nullability::EMPTYSTRING
+            } else {
+                Nullability::END
+            };
+            let max_end = if self.initial_nullability.has(query) {
+                pos_begin
+            } else {
+                NO_MATCH
+            };
             return Ok(found(max_end));
         }
 
@@ -1185,7 +1206,9 @@ impl LDFA {
             _ => {
                 let ctx = center_or_end(pos == len);
                 for n in &self.effects[eid as usize] {
-                    let Some(e) = pos.checked_sub(n.rel as usize) else { continue };
+                    let Some(e) = pos.checked_sub(n.rel as usize) else {
+                        continue;
+                    };
                     if n.mask.has(ctx) {
                         out.push(e);
                     }
@@ -1616,8 +1639,7 @@ impl LDFA {
         pos: usize,
         end: usize,
     ) -> (u32, usize, bool, bool) {
-        let r = self.dispatch_scan_fwd_first_null_raw(tables, curr, pos, end);
-        r
+        self.dispatch_scan_fwd_first_null_raw(tables, curr, pos, end)
     }
 
     #[inline(always)]
@@ -1726,7 +1748,9 @@ impl LDFA {
         begin: usize,
         data: &[u8],
     ) -> Result<bool, Error> {
-        Ok(self.scan_rev_from_inner::<true>(b, end, begin, data)?.is_some())
+        Ok(self
+            .scan_rev_from_inner::<true>(b, end, begin, data)?
+            .is_some())
     }
 
     fn scan_rev_from_inner<const FIRST: bool>(
@@ -1838,7 +1862,6 @@ impl LDFA {
         nulls: &mut StartPositions,
         conv_b: Option<&mut LDFA>,
     ) -> Result<(), Error> {
-
         let mut curr = self.begin_table[self.mt_lookup[data[start_pos] as usize] as usize] as u32;
         if data.len() == 1 {
             return self.len_1_rev(curr, nulls);
@@ -1846,8 +1869,7 @@ impl LDFA {
 
         let (has_prefix, is_conv) = self.prefix_kind();
         if is_conv {
-            let conv_b =
-                conv_b.expect("convergence prefix requires a forward `b` verifier");
+            let conv_b = conv_b.expect("convergence prefix requires a forward `b` verifier");
             collect_nulls(
                 &self.effects_id,
                 &self.effects,
@@ -1859,8 +1881,14 @@ impl LDFA {
             if EARLY_EXIT && !nulls.is_empty() {
                 return Ok(());
             }
-            return self
-                .collect_rev_prefix::<EARLY_EXIT>(b, start_pos, curr, data, nulls, Some(conv_b));
+            return self.collect_rev_prefix::<EARLY_EXIT>(
+                b,
+                start_pos,
+                curr,
+                data,
+                nulls,
+                Some(conv_b),
+            );
         }
 
         collect_nulls(
@@ -1883,8 +1911,7 @@ impl LDFA {
         }
 
         if has_prefix {
-            return self
-                .collect_rev_prefix::<EARLY_EXIT>(b, start_pos, curr, data, nulls, None);
+            return self.collect_rev_prefix::<EARLY_EXIT>(b, start_pos, curr, data, nulls, None);
         }
 
         if EARLY_EXIT && !nulls.is_empty() {
@@ -1934,7 +1961,14 @@ impl LDFA {
                 break;
             }
 
-            collect_nulls(&self.effects_id, &self.effects, curr, pos, center_or_end(pos == 0), nulls);
+            collect_nulls(
+                &self.effects_id,
+                &self.effects,
+                curr,
+                pos,
+                center_or_end(pos == 0),
+                nulls,
+            );
             #[cfg(feature = "debug")]
             {
                 let node = self.state_nodes[curr as usize];
@@ -2051,4 +2085,3 @@ impl LDFA {
         Ok(new_state)
     }
 }
-

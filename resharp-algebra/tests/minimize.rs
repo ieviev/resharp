@@ -13,7 +13,10 @@ fn dot(b: &mut RegexBuilder) -> NodeId {
 }
 
 fn cat_all(b: &mut RegexBuilder, parts: &[NodeId]) -> NodeId {
-    parts.iter().rev().fold(NodeId::EPS, |acc, &p| b.mk_concat(p, acc))
+    parts
+        .iter()
+        .rev()
+        .fold(NodeId::EPS, |acc, &p| b.mk_concat(p, acc))
 }
 
 fn limited(b: &mut RegexBuilder, any: NodeId, rest: NodeId, k: u32) -> NodeId {
@@ -76,7 +79,11 @@ fn newline_branch_doubles_the_counter() {
         let d = dot(&mut b);
         let rest = b.mk_star(d);
         let r = limited(&mut b, NodeId::TOP, rest, k);
-        assert_eq!(minimal(&mut b, r), 2 * k as usize + 1, "_{{{k}}}|~(_{{{k}}}_*)&.*");
+        assert_eq!(
+            minimal(&mut b, r),
+            2 * k as usize + 1,
+            "_{{{k}}}|~(_{{{k}}}_*)&.*"
+        );
     }
 }
 
@@ -89,7 +96,11 @@ fn nth_symbol_from_the_end_is_exponential() {
         let star = b.mk_star(ab);
         let tail = b.mk_repeat(ab, n, n);
         let r = cat_all(&mut b, &[star, bb, tail]);
-        assert_eq!(minimal(&mut b, r), (1 << (n + 1)) + 1, "(a|b)*b(a|b){{{n}}}");
+        assert_eq!(
+            minimal(&mut b, r),
+            (1 << (n + 1)) + 1,
+            "(a|b)*b(a|b){{{n}}}"
+        );
     }
 }
 
@@ -126,9 +137,15 @@ fn complement_and_intersection() {
 fn state_limit_and_unsupported() {
     let mut b = RegexBuilder::new();
     let r = b.mk_repeat(NodeId::TOP, 0, 50);
-    assert_eq!(b.minimize_dfa(r, 10), Err(ResharpError::StateSpaceExplosion));
+    assert_eq!(
+        b.minimize_dfa(r, 10),
+        Err(ResharpError::StateSpaceExplosion)
+    );
     let la = b.mk_lookahead(NodeId::TOP, NodeId::MISSING, 0);
-    assert_eq!(b.minimize_dfa(la, MAX), Err(ResharpError::UnsupportedPattern));
+    assert_eq!(
+        b.minimize_dfa(la, MAX),
+        Err(ResharpError::UnsupportedPattern)
+    );
 }
 
 #[test]
@@ -189,7 +206,9 @@ fn agrees_with_brute_force_nerode_classes() {
         let rest = b.mk_star(d);
         let r = limited(&mut b, NodeId::TOP, rest, k);
         let kk = k as usize;
-        let want = nerode(b"a\n", 2 * kk + 2, |w| w.len() == kk || (w.len() < kk && !w.contains(&b'\n')));
+        let want = nerode(b"a\n", 2 * kk + 2, |w| {
+            w.len() == kk || (w.len() < kk && !w.contains(&b'\n'))
+        });
         assert_eq!(minimal(&mut b, r), want, "newline branch, k={k}");
     }
     for n in 1..=4u32 {

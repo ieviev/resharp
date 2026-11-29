@@ -5,7 +5,11 @@ fn cat(pats: &[&str], input: &str) -> Vec<(usize, usize, usize)> {
 }
 
 fn cat_disjoint(pats: &[&str], input: &str) -> Vec<(usize, usize, usize)> {
-    cat_with(pats, input, RegexOptions::default().regexset_enforce_disjoint(true))
+    cat_with(
+        pats,
+        input,
+        RegexOptions::default().regexset_enforce_disjoint(true),
+    )
 }
 
 fn cat_with(pats: &[&str], input: &str, opts: RegexOptions) -> Vec<(usize, usize, usize)> {
@@ -20,7 +24,10 @@ fn cat_with(pats: &[&str], input: &str, opts: RegexOptions) -> Vec<(usize, usize
 #[test]
 fn set_basic_classify() {
     assert_eq!(
-        cat(&["ab+", "a[a-z]*", "c", "[0-9]+", "[0-9]{2}"], "xx abbb c 12 zz 123 abz"),
+        cat(
+            &["ab+", "a[a-z]*", "c", "[0-9]+", "[0-9]{2}"],
+            "xx abbb c 12 zz 123 abz"
+        ),
         vec![(3, 7, 0), (8, 9, 2), (10, 12, 3), (16, 19, 3), (20, 23, 1)]
     );
 }
@@ -30,11 +37,26 @@ fn set_spans_equal_union_find_all() {
     let pats = ["ab+", "a[a-z]*", "c", "[0-9]+"];
     let set = RegexSet::new(pats).unwrap();
     let input = b"xx abbb c 12 zz 123 abz";
-    let spans: Vec<_> = set.find_all(input).unwrap().iter().map(|m| (m.start, m.end)).collect();
-    let cats: Vec<_> = set.classify_all(input).unwrap().iter().map(|m| (m.start, m.end)).collect();
+    let spans: Vec<_> = set
+        .find_all(input)
+        .unwrap()
+        .iter()
+        .map(|m| (m.start, m.end))
+        .collect();
+    let cats: Vec<_> = set
+        .classify_all(input)
+        .unwrap()
+        .iter()
+        .map(|m| (m.start, m.end))
+        .collect();
     assert_eq!(spans, cats);
     let union = resharp::Regex::new("ab+|a[a-z]*|c|[0-9]+").unwrap();
-    let u: Vec<_> = union.find_all(input).unwrap().iter().map(|m| (m.start, m.end)).collect();
+    let u: Vec<_> = union
+        .find_all(input)
+        .unwrap()
+        .iter()
+        .map(|m| (m.start, m.end))
+        .collect();
     assert_eq!(spans, u);
 }
 
@@ -51,7 +73,10 @@ fn set_trailing_word_boundary() {
         cat(&["[a-z]+\\b", "[0-9]+"], "foo bar1 7"),
         vec![(0, 3, 0), (7, 8, 1), (9, 10, 1)]
     );
-    assert_eq!(cat(&["c\\b", "c"], "cc c"), vec![(0, 1, 1), (1, 2, 0), (3, 4, 0)]);
+    assert_eq!(
+        cat(&["c\\b", "c"], "cc c"),
+        vec![(0, 1, 1), (1, 2, 0), (3, 4, 0)]
+    );
 }
 
 #[test]
@@ -66,12 +91,18 @@ fn set_trailing_lookahead_distinguishes_members() {
 fn set_trailing_lookahead_shared_prefix_reports_lowest_index() {
     assert_eq!(cat(&["q(?=rs)", "q(?=r)"], "qrs"), vec![(0, 1, 0)]);
     assert_eq!(cat(&["q(?=rs)", "q(?=r)"], "qrx"), vec![(0, 1, 1)]);
-    assert_eq!(cat(&["a(?=bcd)", "a(?=b)"], "abcd abc"), vec![(0, 1, 0), (5, 6, 1)]);
+    assert_eq!(
+        cat(&["a(?=bcd)", "a(?=b)"], "abcd abc"),
+        vec![(0, 1, 0), (5, 6, 1)]
+    );
 }
 
 #[test]
 fn set_anchors() {
-    assert_eq!(cat(&["\\Aa", "a$", "a"], "a a a"), vec![(0, 1, 0), (2, 3, 2), (4, 5, 1)]);
+    assert_eq!(
+        cat(&["\\Aa", "a$", "a"], "a a a"),
+        vec![(0, 1, 0), (2, 3, 2), (4, 5, 1)]
+    );
     assert_eq!(cat(&["\\Aa", "a$", "a"], "a"), vec![(0, 1, 0)]);
 }
 
@@ -93,9 +124,18 @@ fn set_many_members() {
 
 #[test]
 fn set_rejects_lookbehind_and_captures() {
-    assert!(matches!(RegexSet::new(["\\bc", "c"]), Err(Error::SetMember(0, _))));
-    assert!(matches!(RegexSet::new(["c", "(?<=a)c"]), Err(Error::SetMember(1, _))));
-    assert!(matches!(RegexSet::new(["(?<g>c)"]), Err(Error::SetMember(0, _))));
+    assert!(matches!(
+        RegexSet::new(["\\bc", "c"]),
+        Err(Error::SetMember(0, _))
+    ));
+    assert!(matches!(
+        RegexSet::new(["c", "(?<=a)c"]),
+        Err(Error::SetMember(1, _))
+    ));
+    assert!(matches!(
+        RegexSet::new(["(?<g>c)"]),
+        Err(Error::SetMember(0, _))
+    ));
     assert!(matches!(RegexSet::new(["^c"]), Err(Error::SetMember(0, _))));
     assert!(RegexSet::new(["c\\b", "c(?=d)", "\\Ac", "c$"]).is_ok());
 }
@@ -103,25 +143,52 @@ fn set_rejects_lookbehind_and_captures() {
 #[test]
 fn set_lookbehind_member_must_be_disjoint() {
     let opts = || RegexOptions::default().regexset_enforce_disjoint(true);
-    assert!(matches!(RegexSet::with_options(["(?<=a)c", "c"], opts()), Err(Error::SetMember(1, _))));
-    assert!(matches!(RegexSet::with_options(["\\bc", "c"], opts()), Err(Error::SetMember(1, _))));
-    assert!(matches!(RegexSet::with_options(["(?<g>c)"], opts()), Err(Error::SetMember(0, _))));
+    assert!(matches!(
+        RegexSet::with_options(["(?<=a)c", "c"], opts()),
+        Err(Error::SetMember(1, _))
+    ));
+    assert!(matches!(
+        RegexSet::with_options(["\\bc", "c"], opts()),
+        Err(Error::SetMember(1, _))
+    ));
+    assert!(matches!(
+        RegexSet::with_options(["(?<g>c)"], opts()),
+        Err(Error::SetMember(0, _))
+    ));
     assert!(RegexSet::with_options(["(?<=a)c", "d"], opts()).is_ok());
 }
 
 #[test]
 fn set_leading_boundary_member_attributes_only_when_context_holds() {
-    assert_eq!(cat_disjoint(&["\\bc", "d"], "c d xc dc"), vec![(0, 1, 0), (2, 3, 1), (7, 8, 1)]);
+    assert_eq!(
+        cat_disjoint(&["\\bc", "d"], "c d xc dc"),
+        vec![(0, 1, 0), (2, 3, 1), (7, 8, 1)]
+    );
     assert_eq!(cat_disjoint(&["\\bc", "d"], "ac bc"), vec![]);
-    assert_eq!(cat_disjoint(&["^c", "d"], "c cd dc"), vec![(0, 1, 0), (3, 4, 1), (5, 6, 1)]);
-    assert_eq!(cat_disjoint(&["\\bc\\b", "d"], "c cc d"), vec![(0, 1, 0), (5, 6, 1)]);
+    assert_eq!(
+        cat_disjoint(&["^c", "d"], "c cd dc"),
+        vec![(0, 1, 0), (3, 4, 1), (5, 6, 1)]
+    );
+    assert_eq!(
+        cat_disjoint(&["\\bc\\b", "d"], "c cc d"),
+        vec![(0, 1, 0), (5, 6, 1)]
+    );
 }
 
 #[test]
 fn set_lookbehind_member_attributes_only_when_context_holds() {
-    assert_eq!(cat_disjoint(&["(?<=a)c", "d"], "bc d ac"), vec![(3, 4, 1), (6, 7, 0)]);
-    assert_eq!(cat_disjoint(&["(?<=a)bc", "cd"], "bc abc cd"), vec![(4, 6, 0), (7, 9, 1)]);
-    assert_eq!(cat_disjoint(&["(?<=a)c", "dd"], "bc ac dd"), vec![(4, 5, 0), (6, 8, 1)]);
+    assert_eq!(
+        cat_disjoint(&["(?<=a)c", "d"], "bc d ac"),
+        vec![(3, 4, 1), (6, 7, 0)]
+    );
+    assert_eq!(
+        cat_disjoint(&["(?<=a)bc", "cd"], "bc abc cd"),
+        vec![(4, 6, 0), (7, 9, 1)]
+    );
+    assert_eq!(
+        cat_disjoint(&["(?<=a)c", "dd"], "bc ac dd"),
+        vec![(4, 5, 0), (6, 8, 1)]
+    );
 }
 
 #[test]
@@ -147,9 +214,9 @@ fn member_matches_span(
         None => pat,
     };
     let anchored = format!("\\A_{{{s}}}(?:{pat})_{{{n}}}\\z");
-    let re = cache
-        .entry(anchored.clone())
-        .or_insert_with(|| resharp::Regex::new(&anchored).unwrap_or_else(|e| panic!("{anchored}: {e}")));
+    let re = cache.entry(anchored.clone()).or_insert_with(|| {
+        resharp::Regex::new(&anchored).unwrap_or_else(|e| panic!("{anchored}: {e}"))
+    });
     re.is_match(input).unwrap()
 }
 
@@ -160,7 +227,17 @@ fn set_crosscheck_against_anchored_members() {
         "a", "ab", "b+", "a[ab]*", "ba", "a(?=b)", "b(?=a)", "b\\b", "a$", "\\Aab", "[ab]{2}",
         "a|bb", "b(?=b)", "(a|b)b", "a\\b", "b*a", "[ab]+\\b", "a(?!b)", "ab(?= )", " a",
     ];
-    let inputs = ["ab ba bb a", "aabb ab", "b", "abab a", "ba ab ba", "bbb a b", "a", "ab", ""];
+    let inputs = [
+        "ab ba bb a",
+        "aabb ab",
+        "b",
+        "abab a",
+        "ba ab ba",
+        "bbb a b",
+        "a",
+        "ab",
+        "",
+    ];
     let mut seed = 0x9E3779B9u64;
     let mut next = || {
         seed ^= seed << 13;
@@ -171,7 +248,9 @@ fn set_crosscheck_against_anchored_members() {
     let mut cache = std::collections::HashMap::new();
     for _ in 0..150 {
         let k = 1 + (next() % 5) as usize;
-        let pats: Vec<&str> = (0..k).map(|_| pool[(next() % pool.len() as u64) as usize]).collect();
+        let pats: Vec<&str> = (0..k)
+            .map(|_| pool[(next() % pool.len() as u64) as usize])
+            .collect();
         let set = match RegexSet::new(&pats) {
             Ok(s) => s,
             Err(e) => panic!("pats={pats:?}: {e}"),
@@ -181,10 +260,18 @@ fn set_crosscheck_against_anchored_members() {
             for m in got {
                 let expect = pats
                     .iter()
-                    .position(|p| member_matches_span(&mut cache, p, input.as_bytes(), m.start, m.end))
-                    .unwrap_or_else(|| panic!("no member matches {:?} on {input:?} pats={pats:?}", (m.start, m.end)));
+                    .position(|p| {
+                        member_matches_span(&mut cache, p, input.as_bytes(), m.start, m.end)
+                    })
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "no member matches {:?} on {input:?} pats={pats:?}",
+                            (m.start, m.end)
+                        )
+                    });
                 assert_eq!(
-                    m.tag, expect,
+                    m.tag,
+                    expect,
                     "pats={pats:?} input={input:?} span={:?}",
                     (m.start, m.end)
                 );
@@ -195,7 +282,10 @@ fn set_crosscheck_against_anchored_members() {
 
 #[test]
 fn set_classify_tag_decided_by_lookahead_at_end() {
-    assert_eq!(cat(&["ab(?=c)", "ab"], "abc ab"), vec![(0, 2, 0), (4, 6, 1)]);
+    assert_eq!(
+        cat(&["ab(?=c)", "ab"], "abc ab"),
+        vec![(0, 2, 0), (4, 6, 1)]
+    );
     assert_eq!(cat(&["ab(?=cd)", "a[b-z]+"], "abcd"), vec![(0, 4, 1)]);
 }
 
@@ -222,9 +312,14 @@ fn set_classify_spans_match_members_on_lexer_input() {
         r",",
         r"\*",
     ];
-    let set = RegexSet::new(&pats).unwrap();
+    let set = RegexSet::new(pats).unwrap();
     let input = b"module m; assign a = b + 12; always_ff @(posedge clk) q <= d; // x\n";
-    let spans: Vec<_> = set.find_all(input).unwrap().iter().map(|m| (m.start, m.end)).collect();
+    let spans: Vec<_> = set
+        .find_all(input)
+        .unwrap()
+        .iter()
+        .map(|m| (m.start, m.end))
+        .collect();
     let classified = set.classify_all(input).unwrap();
     let cats: Vec<_> = classified.iter().map(|m| (m.start, m.end)).collect();
     assert_eq!(spans, cats);
@@ -313,7 +408,10 @@ fn set_label_all_many_members_subset_per_span() {
 }
 
 fn matched(pats: &[&str], input: &str) -> Vec<usize> {
-    RegexSet::new(pats).unwrap().matched(input.as_bytes()).unwrap()
+    RegexSet::new(pats)
+        .unwrap()
+        .matched(input.as_bytes())
+        .unwrap()
 }
 
 #[test]
@@ -335,8 +433,21 @@ fn set_matched_crosscheck_against_members() {
         "a", "ab", "b+", "a[ab]*", "ba", "a(?=b)", "b(?=a)", "b\\b", "a$", "\\Aab", "[ab]{2}",
         "a|bb", "b(?=b)", "a\\b", "b*a", "[ab]+\\b", "a(?!b)", "ab(?= )", " a", "\\z", "",
     ];
-    let inputs = ["ab ba bb a", "aabb ab", "b", "abab a", "ba ab ba", "bbb a b", "a", "ab", ""];
-    let singles: Vec<resharp::Regex> = pool.iter().map(|p| resharp::Regex::new(p).unwrap()).collect();
+    let inputs = [
+        "ab ba bb a",
+        "aabb ab",
+        "b",
+        "abab a",
+        "ba ab ba",
+        "bbb a b",
+        "a",
+        "ab",
+        "",
+    ];
+    let singles: Vec<resharp::Regex> = pool
+        .iter()
+        .map(|p| resharp::Regex::new(p).unwrap())
+        .collect();
     let mut seed = 0x51ED270Bu64;
     let mut next = || {
         seed ^= seed << 13;
@@ -346,7 +457,9 @@ fn set_matched_crosscheck_against_members() {
     };
     for _ in 0..150 {
         let k = 1 + (next() % 5) as usize;
-        let idx: Vec<usize> = (0..k).map(|_| (next() % pool.len() as u64) as usize).collect();
+        let idx: Vec<usize> = (0..k)
+            .map(|_| (next() % pool.len() as u64) as usize)
+            .collect();
         let pats: Vec<&str> = idx.iter().map(|&i| pool[i]).collect();
         let set = RegexSet::new(&pats).unwrap();
         for input in inputs {

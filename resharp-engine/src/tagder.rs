@@ -28,11 +28,19 @@ struct Alt {
 
 impl Alt {
     fn plain(node: NodeId) -> Alt {
-        Alt { tags: Vec::new(), guards: Vec::new(), node }
+        Alt {
+            tags: Vec::new(),
+            guards: Vec::new(),
+            node,
+        }
     }
 
     fn guarded(guard: Guard) -> Alt {
-        Alt { tags: Vec::new(), guards: vec![guard], node: NodeId::EPS }
+        Alt {
+            tags: Vec::new(),
+            guards: vec![guard],
+            node: NodeId::EPS,
+        }
     }
 }
 
@@ -203,7 +211,13 @@ fn merge_sym(rank: &[u16], mut a: SymRuns, b: SymRuns) -> SymRuns {
     a
 }
 
-fn insert_sym(rank: &[u16], map: &mut FxHashMap<NodeId, SymRuns>, order: &mut Vec<NodeId>, node: NodeId, runs: SymRuns) {
+fn insert_sym(
+    rank: &[u16],
+    map: &mut FxHashMap<NodeId, SymRuns>,
+    order: &mut Vec<NodeId>,
+    node: NodeId,
+    runs: SymRuns,
+) {
     match map.remove(&node) {
         Some(old) => {
             map.insert(node, merge_sym(rank, old, runs));
@@ -388,8 +402,19 @@ impl Builder<'_> {
 }
 
 impl TagDer {
-    pub(crate) fn compile(b: &mut RegexBuilder, sk: &Skeleton, num_groups: usize, max_cap: usize) -> Result<TagDer, Error> {
-        let mut bl = Builder { sk, next: 2 * (num_groups as u32 + 1), rank: Vec::new(), no_fill: Vec::new(), forgive: Vec::new() };
+    pub(crate) fn compile(
+        b: &mut RegexBuilder,
+        sk: &Skeleton,
+        num_groups: usize,
+        max_cap: usize,
+    ) -> Result<TagDer, Error> {
+        let mut bl = Builder {
+            sk,
+            next: 2 * (num_groups as u32 + 1),
+            rank: Vec::new(),
+            no_fill: Vec::new(),
+            forgive: Vec::new(),
+        };
         let Some(tagged) = bl.build(b, sk.root) else {
             return Err(Error::InternalError("tagder: untaggable node"));
         };
@@ -410,7 +435,12 @@ impl TagDer {
             forgive: Tol {
                 forgive: (0..bl.next).map(|t| bl.forgive.contains(&t)).collect(),
                 pos: (0..bl.next)
-                    .map(|t| bl.rank.iter().position(|&r| r as u32 == t).unwrap_or(usize::MAX))
+                    .map(|t| {
+                        bl.rank
+                            .iter()
+                            .position(|&r| r as u32 == t)
+                            .unwrap_or(usize::MAX)
+                    })
                     .collect(),
             },
             closures: FxHashMap::default(),
@@ -481,7 +511,11 @@ impl TagDer {
             return Some(vec![Alt::plain(n)]);
         }
         match b.get_kind(n) {
-            Kind::Tag => Some(vec![Alt { tags: vec![b.get_extra(n)], guards: Vec::new(), node: NodeId::EPS }]),
+            Kind::Tag => Some(vec![Alt {
+                tags: vec![b.get_extra(n)],
+                guards: Vec::new(),
+                node: NodeId::EPS,
+            }]),
             Kind::Union => {
                 let mut out = self.closure(b, n.left(b))?.to_vec();
                 out.extend(self.closure(b, n.right(b))?.iter().cloned());
@@ -513,7 +547,9 @@ impl TagDer {
                     let nullable = b.nullability(x.node) != Nullability::NEVER;
                     if x.node == NodeId::EPS || (nullable && r_tagged) {
                         let mut guards = x.guards.clone();
-                        if x.node != NodeId::EPS && (b.contains_anchors(x.node) || b.contains_look(x.node)) {
+                        if x.node != NodeId::EPS
+                            && (b.contains_anchors(x.node) || b.contains_look(x.node))
+                        {
                             guards.push(Guard::Null(x.node));
                         }
                         for y in self.closure(b, r)?.iter() {
@@ -525,10 +561,18 @@ impl TagDer {
                         }
                     }
                     if x.node != NodeId::EPS {
-                        let head = if nullable && r_tagged { b.mk_inter(x.node, NodeId::TOPPLUS) } else { x.node };
+                        let head = if nullable && r_tagged {
+                            b.mk_inter(x.node, NodeId::TOPPLUS)
+                        } else {
+                            x.node
+                        };
                         let node = b.mk_concat(head, r);
                         if node != NodeId::BOT {
-                            out.push(Alt { tags: x.tags.clone(), guards: x.guards.clone(), node });
+                            out.push(Alt {
+                                tags: x.tags.clone(),
+                                guards: x.guards.clone(),
+                                node,
+                            });
                         }
                     }
                 }
@@ -541,7 +585,11 @@ impl TagDer {
                 }
                 let mut out = vec![Alt::plain(NodeId::EPS)];
                 for x in self.closure(b, body)?.iter() {
-                    out.push(Alt { tags: x.tags.clone(), guards: x.guards.clone(), node: b.mk_concat(x.node, n) });
+                    out.push(Alt {
+                        tags: x.tags.clone(),
+                        guards: x.guards.clone(),
+                        node: b.mk_concat(x.node, n),
+                    });
                 }
                 Some(out)
             }
@@ -549,11 +597,21 @@ impl TagDer {
         }
     }
 
-    fn step(&mut self, b: &mut RegexBuilder, n: NodeId, byte: u8, at_begin: bool) -> Result<NodeId, Error> {
+    fn step(
+        &mut self,
+        b: &mut RegexBuilder,
+        n: NodeId,
+        byte: u8,
+        at_begin: bool,
+    ) -> Result<NodeId, Error> {
         if let Some(&s) = self.steps.get(&(n, byte, at_begin)) {
             return Ok(s);
         }
-        let mask = if at_begin { Nullability::BEGIN } else { Nullability::CENTER };
+        let mask = if at_begin {
+            Nullability::BEGIN
+        } else {
+            Nullability::CENTER
+        };
         let d = b.der(n, mask).map_err(Error::Algebra)?;
         let set = b.solver().u8_to_set_id(byte);
         let next = b.transition_term(d, set);
@@ -561,7 +619,11 @@ impl TagDer {
         Ok(next)
     }
 
-    fn guards_of(&mut self, b: &mut RegexBuilder, nodes: &[(NodeId, Vec<Ranks>)]) -> Result<Vec<Guard>, Error> {
+    fn guards_of(
+        &mut self,
+        b: &mut RegexBuilder,
+        nodes: &[(NodeId, Vec<Ranks>)],
+    ) -> Result<Vec<Guard>, Error> {
         let mut guards: Vec<Guard> = Vec::new();
         for (n, _) in nodes {
             let Some(cl) = self.closure(b, *n) else {
@@ -579,7 +641,11 @@ impl TagDer {
         Ok(guards)
     }
 
-    fn intern(&mut self, b: &mut RegexBuilder, mut nodes: Vec<(NodeId, SymRuns)>) -> Result<(u32, Vec<Prog>), Error> {
+    fn intern(
+        &mut self,
+        b: &mut RegexBuilder,
+        mut nodes: Vec<(NodeId, SymRuns)>,
+    ) -> Result<(u32, Vec<Prog>), Error> {
         nodes.sort_by_key(|(n, _)| *n);
         let mut maps: Vec<Vec<Rank>> = vec![Vec::new(); self.nt];
         for (_, runs) in &nodes {
@@ -601,7 +667,11 @@ impl TagDer {
             let mut rs = Vec::new();
             for r in runs {
                 let vals = r.vals.iter().enumerate().map(|(t, &v)| {
-                    if v == 0 { 0 } else { maps[t].binary_search(&v).unwrap() as Rank + 1 }
+                    if v == 0 {
+                        0
+                    } else {
+                        maps[t].binary_search(&v).unwrap() as Rank + 1
+                    }
                 });
                 rs.push(vals.collect());
                 flat_progs.push(r.prog);
@@ -630,9 +700,17 @@ impl TagDer {
         }
         let guards = self.guards_of(b, &key)?;
         let gids = guards.iter().map(|&g| self.guard_id(g)).collect();
-        let center_static = guards.iter().all(|g| matches!(g, Guard::Begin | Guard::End | Guard::Null(_)));
+        let center_static = guards
+            .iter()
+            .all(|g| matches!(g, Guard::Begin | Guard::End | Guard::Null(_)));
         let id = self.states.len() as u32;
-        self.states.push(DState { nodes: key.clone(), guards, gids, phys, center_static });
+        self.states.push(DState {
+            nodes: key.clone(),
+            guards,
+            gids,
+            phys,
+            center_static,
+        });
         self.state_ids.insert(key, id);
         self.fast.extend(std::iter::repeat(NO_TRANS).take(256));
         Ok((id, progs))
@@ -642,13 +720,24 @@ impl TagDer {
         if let Some(i) = self.init {
             return Ok(i);
         }
-        let run = Sym { vals: vec![0; self.nt], prog: Prog { src: 0, ops: Vec::new() } };
+        let run = Sym {
+            vals: vec![0; self.nt],
+            prog: Prog {
+                src: 0,
+                ops: Vec::new(),
+            },
+        };
         let (id, _) = self.intern(b, vec![(self.root, vec![run])])?;
         self.init = Some(id);
         Ok(id)
     }
 
-    fn close(&mut self, b: &mut RegexBuilder, s: u32, mask: u64) -> Result<Vec<(NodeId, SymRuns)>, Error> {
+    fn close(
+        &mut self,
+        b: &mut RegexBuilder,
+        s: u32,
+        mask: u64,
+    ) -> Result<Vec<(NodeId, SymRuns)>, Error> {
         let rank = self.rank.clone();
         let nodes = self.states[s as usize].nodes.clone();
         let guards = self.states[s as usize].guards.clone();
@@ -661,7 +750,10 @@ impl TagDer {
                 return Err(Error::InternalError("tagder: closure unsupported"));
             };
             for alt in cl.iter() {
-                let ok = alt.guards.iter().all(|g| mask >> guards.iter().position(|x| x == g).unwrap() & 1 == 1);
+                let ok = alt
+                    .guards
+                    .iter()
+                    .all(|g| mask >> guards.iter().position(|x| x == g).unwrap() & 1 == 1);
                 if !ok {
                     continue;
                 }
@@ -678,7 +770,13 @@ impl TagDer {
                         for &(t, set) in &ops {
                             vals[t as usize] = if set { POS } else { 0 };
                         }
-                        Sym { vals, prog: Prog { src: phys[slot as usize + k], ops: ops.clone() } }
+                        Sym {
+                            vals,
+                            prog: Prog {
+                                src: phys[slot as usize + k],
+                                ops: ops.clone(),
+                            },
+                        }
                     })
                     .collect();
                 insert_sym(&rank, &mut closed, &mut order, alt.node, moved);
@@ -688,10 +786,18 @@ impl TagDer {
         if closed.values().any(|r| r.len() > MAX_RUNS) {
             return Err(Error::CaptureTooComplex("too many ambiguous parses"));
         }
-        Ok(order.into_iter().map(|n| (n, closed.remove(&n).unwrap())).collect())
+        Ok(order
+            .into_iter()
+            .map(|n| (n, closed.remove(&n).unwrap()))
+            .collect())
     }
 
-    fn accept_of(&self, b: &RegexBuilder, closed: &[(NodeId, SymRuns)], ctx: Nullability) -> Vec<Prog> {
+    fn accept_of(
+        &self,
+        b: &RegexBuilder,
+        closed: &[(NodeId, SymRuns)],
+        ctx: Nullability,
+    ) -> Vec<Prog> {
         let mut acc: SymRuns = Vec::new();
         for (n, runs) in closed {
             if b.nullability(*n).has(ctx) {
@@ -701,7 +807,13 @@ impl TagDer {
         acc.into_iter().map(|r| r.prog).collect()
     }
 
-    fn accept_progs(&mut self, b: &mut RegexBuilder, s: u32, mask: u64, ctx: Nullability) -> Result<usize, Error> {
+    fn accept_progs(
+        &mut self,
+        b: &mut RegexBuilder,
+        s: u32,
+        mask: u64,
+        ctx: Nullability,
+    ) -> Result<usize, Error> {
         let key = (s, mask, ctx.0);
         if let Some(&i) = self.accepts.get(&key) {
             return Ok(i);
@@ -735,7 +847,10 @@ impl TagDer {
         let (target, progs) = if order.is_empty() {
             (DEAD, Vec::new())
         } else {
-            let nodes = order.into_iter().map(|n| (n, next.remove(&n).unwrap())).collect();
+            let nodes = order
+                .into_iter()
+                .map(|n| (n, next.remove(&n).unwrap()))
+                .collect();
             self.intern(b, nodes)?
         };
         let in_place = progs.windows(2).all(|w| w[0].src < w[1].src);
@@ -747,7 +862,11 @@ impl TagDer {
         let mut seq = 0;
         let mut simple = simple;
         if simple {
-            let ops: Vec<u8> = progs[0].ops.iter().map(|&(t, set)| if set { t } else { t | CLEAR }).collect();
+            let ops: Vec<u8> = progs[0]
+                .ops
+                .iter()
+                .map(|&(t, set)| if set { t } else { t | CLEAR })
+                .collect();
             match self.op_seq_ids.get(&ops) {
                 Some(&id) => seq = id,
                 None if self.op_seqs.len() < MAX_SEQS => {
@@ -758,8 +877,17 @@ impl TagDer {
                 None => simple = false,
             }
         }
-        self.hot.push(Hot { next: target, seq, general: !simple });
-        self.transes.push(Trans { accept, next: target, progs, in_place });
+        self.hot.push(Hot {
+            next: target,
+            seq,
+            general: !simple,
+        });
+        self.transes.push(Trans {
+            accept,
+            next: target,
+            progs,
+            in_place,
+        });
         Ok(self.transes.len() as u32 - 1)
     }
 
@@ -781,8 +909,11 @@ impl TagDer {
         let t = self.compile_step(b, s, mask, ctx, byte, at_begin)?;
         if fast {
             let h = self.hot[t as usize];
-            self.fast[s as usize * 256 + byte as usize] =
-                if h.general || h.next > 0xFFFF { GENERAL | t } else { h.seq << 16 | h.next };
+            self.fast[s as usize * 256 + byte as usize] = if h.general || h.next > 0xFFFF {
+                GENERAL | t
+            } else {
+                h.seq << 16 | h.next
+            };
         } else {
             self.slow.insert((s, byte, mask, ctx.0, at_begin), t);
         }
@@ -802,16 +933,27 @@ impl TagDer {
         self.looks.iter_mut().for_each(|l| *l = None);
     }
 
-    fn look_set(&mut self, b: &mut RegexBuilder, g: Guard, input: &[u8]) -> Result<Vec<bool>, Error> {
+    fn look_set(
+        &mut self,
+        b: &mut RegexBuilder,
+        g: Guard,
+        input: &[u8],
+    ) -> Result<Vec<bool>, Error> {
         let (plain, fwd) = match g {
             Guard::Ahead(body) => (b.mk_concat(body, NodeId::TS), false),
             Guard::Behind(bare) => (b.mk_concat(NodeId::TS, bare.left(b)), true),
             _ => return Err(Error::InternalError("tagder: look_set on a pure guard")),
         };
         if input.is_empty() {
-            return Ok(vec![b.nullability_emptystring(plain).has(Nullability::EMPTYSTRING)]);
+            return Ok(vec![b
+                .nullability_emptystring(plain)
+                .has(Nullability::EMPTYSTRING)]);
         }
-        let node = if fwd { plain } else { b.reverse(plain).map_err(Error::Algebra)? };
+        let node = if fwd {
+            plain
+        } else {
+            b.reverse(plain).map_err(Error::Algebra)?
+        };
         let ldfa = match self.ldfas.entry(node) {
             Entry::Occupied(e) => e.into_mut(),
             Entry::Vacant(e) => e.insert(if fwd {
@@ -908,14 +1050,28 @@ impl TagDer {
     ) -> Result<bool, Error> {
         let nt = self.nt;
         let mut s = self.initial(b)?;
-        let Bufs { regs, next_regs, shorter, scratch, acc } = bufs;
+        let Bufs {
+            regs,
+            next_regs,
+            shorter,
+            scratch,
+            acc,
+        } = bufs;
         regs.clear();
         regs.resize(nt, UNSET);
         shorter.clear();
         let mut pos = begin;
         while pos < end {
             if pos != 0 {
-                let (np, ns) = run_simple(&self.fast, &self.op_seqs, input, pos, end, s, &mut regs[..nt]);
+                let (np, ns) = run_simple(
+                    &self.fast,
+                    &self.op_seqs,
+                    input,
+                    pos,
+                    end,
+                    s,
+                    &mut regs[..nt],
+                );
                 if np != pos {
                     regs.truncate(nt);
                     (pos, s) = (np, ns);
@@ -925,7 +1081,11 @@ impl TagDer {
                 }
             }
             let byte = input[pos];
-            let e = if pos != 0 { self.fast[s as usize * 256 + byte as usize] } else { NO_TRANS };
+            let e = if pos != 0 {
+                self.fast[s as usize * 256 + byte as usize]
+            } else {
+                NO_TRANS
+            };
             let ti = if e != NO_TRANS {
                 e & !GENERAL
             } else {

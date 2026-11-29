@@ -225,7 +225,10 @@ impl FwdLiteralSearch {
             if DUAL {
                 v128_and(
                     r,
-                    u8x16_eq(v128_load(ptr.offset(p as isize + confirm_off) as *const v128), vconf),
+                    u8x16_eq(
+                        v128_load(ptr.offset(p as isize + confirm_off) as *const v128),
+                        vconf,
+                    ),
                 )
             } else {
                 r

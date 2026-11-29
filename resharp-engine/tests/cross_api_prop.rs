@@ -73,24 +73,25 @@ const INPUTS: &[&[u8]] = &[
 ];
 
 fn mk(p: &str, mode: UnicodeMode, hardened: bool) -> Option<Regex> {
-    let opts = RegexOptions::default().unicode(mode).hardening(if hardened {
-        resharp::HardeningMode::Always
-    } else {
-        resharp::HardeningMode::Auto
-    });
+    let opts = RegexOptions::default()
+        .unicode(mode)
+        .hardening(if hardened {
+            resharp::HardeningMode::Always
+        } else {
+            resharp::HardeningMode::Auto
+        });
     Regex::with_options(p, opts).ok()
 }
 
 #[test]
 fn cross_api_consistency() {
-    let modes = [
-        UnicodeMode::Ascii,
-        UnicodeMode::Default,
-    ];
+    let modes = [UnicodeMode::Ascii, UnicodeMode::Default];
     let mut fails: Vec<String> = Vec::new();
     for &p in PATTERNS {
         for &mode in &modes {
-            let Some(re) = mk(p, mode, false) else { continue };
+            let Some(re) = mk(p, mode, false) else {
+                continue;
+            };
             for &inp in INPUTS {
                 let find_all = re.find_all(inp).unwrap();
                 let is_match = re.is_match(inp).unwrap();
@@ -124,16 +125,18 @@ fn cross_api_consistency() {
         fails.is_empty(),
         "{} divergences (showing first 10):\n{}",
         fails.len(),
-        fails.iter().take(10).cloned().collect::<Vec<_>>().join("\n")
+        fails
+            .iter()
+            .take(10)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
     );
 }
 
 #[test]
 fn simd_prefilter_differential() {
-    let modes = [
-        UnicodeMode::Ascii,
-        UnicodeMode::Default,
-    ];
+    let modes = [UnicodeMode::Ascii, UnicodeMode::Default];
     for &p in PATTERNS {
         for &mode in &modes {
             let (Some(fast), Some(slow)) = (mk(p, mode, false), mk(p, mode, true)) else {
@@ -142,10 +145,7 @@ fn simd_prefilter_differential() {
             for &inp in INPUTS {
                 let f = fast.find_all(inp).unwrap();
                 let s = slow.find_all(inp).unwrap();
-                assert_eq!(
-                    f, s,
-                    "prefilter on/off diverge: {p:?} {mode:?} {inp:?}"
-                );
+                assert_eq!(f, s, "prefilter on/off diverge: {p:?} {mode:?} {inp:?}");
             }
         }
     }
@@ -166,13 +166,20 @@ fn empty_anchor_newline_seed() {
 
 #[test]
 fn is_match_does_not_exhaust_forward_dfa_for_absent_suffix() {
-    let opts = RegexOptions { max_dfa_capacity: 128, ..Default::default() };
+    let opts = RegexOptions {
+        max_dfa_capacity: 128,
+        ..Default::default()
+    };
     let re = Regex::with_options(r"[ab]*a[ab]{12}z", opts).unwrap();
     let mut seed = 1u32;
     let input: Vec<u8> = (0..4096)
         .map(|_| {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-            if seed >> 31 == 0 { b'a' } else { b'b' }
+            if seed >> 31 == 0 {
+                b'a'
+            } else {
+                b'b'
+            }
         })
         .collect();
     assert!(re.find_all(&input).unwrap().is_empty());
@@ -183,10 +190,7 @@ fn is_match_does_not_exhaust_forward_dfa_for_absent_suffix() {
 fn bounded_repeat_big_class_compile_budget() {
     use std::time::{Duration, Instant};
     let classes = [r"\w", r"\W", r"\D", r"\S"];
-    let modes = [
-        UnicodeMode::Ascii,
-        UnicodeMode::Default,
-    ];
+    let modes = [UnicodeMode::Ascii, UnicodeMode::Default];
     for &c in &classes {
         for &mode in &modes {
             let pat = format!("{c}{{0,64}}");

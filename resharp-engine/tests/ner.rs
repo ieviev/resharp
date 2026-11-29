@@ -20,7 +20,10 @@ const LEXICON: &[(Entity, &str)] = &[
     (Entity::Percent, r"[0-9]+(?:\.[0-9]+)?%"),
     (Entity::Email, r"[a-z.]+@[a-z]+\.[a-z]+"),
     (Entity::Url, r"https?://[^ ]+"),
-    (Entity::ProperNoun, r"[A-Z][a-z]+\b&~(On|In|At|To|For|Of|The|An|And|Via|Was|Is)"),
+    (
+        Entity::ProperNoun,
+        r"[A-Z][a-z]+\b&~(On|In|At|To|For|Of|The|An|And|Via|Was|Is)",
+    ),
     (Entity::Verb, r"[a-z]+ing\b"),
     (Entity::Adjective, r"[a-z]+(?:ful|less|ous|ive)\b"),
     (Entity::Adverb, r"[a-z]+ly\b"),
@@ -65,8 +68,17 @@ fn ner_tags_a_sentence() {
 #[test]
 fn ner_longest_span_beats_shorter_sibling() {
     let set = tagger();
-    assert_eq!(tag(&set, "12.5%"), vec![("12.5%".to_string(), Entity::Percent)]);
-    assert_eq!(tag(&set, "12.5"), vec![("12".to_string(), Entity::Number), ("5".to_string(), Entity::Number)]);
+    assert_eq!(
+        tag(&set, "12.5%"),
+        vec![("12.5%".to_string(), Entity::Percent)]
+    );
+    assert_eq!(
+        tag(&set, "12.5"),
+        vec![
+            ("12".to_string(), Entity::Number),
+            ("5".to_string(), Entity::Number)
+        ]
+    );
     assert_eq!(tag(&set, "$7"), vec![("$7".to_string(), Entity::Money)]);
 }
 
@@ -74,9 +86,16 @@ fn ner_longest_span_beats_shorter_sibling() {
 fn ner_which_entity_kinds_occur() {
     let set = tagger();
     let kinds = |text: &str| -> Vec<Entity> {
-        set.matched(text.as_bytes()).unwrap().iter().map(|&i| LEXICON[i].0).collect()
+        set.matched(text.as_bytes())
+            .unwrap()
+            .iter()
+            .map(|&i| LEXICON[i].0)
+            .collect()
     };
     assert_eq!(kinds("running quickly"), vec![Entity::Verb, Entity::Adverb]);
-    assert_eq!(kinds("Bob paid $5"), vec![Entity::Money, Entity::ProperNoun, Entity::Number]);
+    assert_eq!(
+        kinds("Bob paid $5"),
+        vec![Entity::Money, Entity::ProperNoun, Entity::Number]
+    );
     assert_eq!(kinds("..."), vec![]);
 }

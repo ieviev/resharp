@@ -58,7 +58,11 @@ pub const NO_TAG: u32 = u32::MAX;
 
 impl NullState {
     pub fn new(mask: Nullability, rel: u32) -> NullState {
-        NullState { mask, rel, tag: NO_TAG }
+        NullState {
+            mask,
+            rel,
+            tag: NO_TAG,
+        }
     }
     pub fn tagged(mask: Nullability, rel: u32, tag: u32) -> NullState {
         NullState { mask, rel, tag }
@@ -179,7 +183,12 @@ struct RunList {
 
 impl RunList {
     fn empty(ascending: bool) -> RunList {
-        RunList { head: None, ascending, min: 0, max: 0 }
+        RunList {
+            head: None,
+            ascending,
+            min: 0,
+            max: 0,
+        }
     }
 
     fn head(&self, arena: &RunArena) -> Option<NullRun> {
@@ -191,23 +200,48 @@ impl RunList {
         match self.head(arena) {
             None => {
                 let idx = arena.push(run, self.head);
-                Some(RunList { head: Some(idx), ascending: self.ascending, min: run.lo, max: run.hi })
+                Some(RunList {
+                    head: Some(idx),
+                    ascending: self.ascending,
+                    min: run.lo,
+                    max: run.hi,
+                })
             }
             Some(h) => {
                 if self.ascending {
                     if run.mask == h.mask && run.tag == h.tag && run.hi + 1 == h.lo {
-                        Some(self.replace_head(arena, NullRun::tagged(run.mask, run.lo, h.hi, run.tag), run.lo, self.max))
+                        Some(self.replace_head(
+                            arena,
+                            NullRun::tagged(run.mask, run.lo, h.hi, run.tag),
+                            run.lo,
+                            self.max,
+                        ))
                     } else if run.hi < h.lo {
                         let idx = arena.push(run, self.head);
-                        Some(RunList { head: Some(idx), ascending: true, min: run.lo, max: self.max })
+                        Some(RunList {
+                            head: Some(idx),
+                            ascending: true,
+                            min: run.lo,
+                            max: self.max,
+                        })
                     } else {
                         None
                     }
                 } else if run.mask == h.mask && run.tag == h.tag && run.lo == h.hi + 1 {
-                    Some(self.replace_head(arena, NullRun::tagged(run.mask, h.lo, run.hi, run.tag), self.min, run.hi))
+                    Some(self.replace_head(
+                        arena,
+                        NullRun::tagged(run.mask, h.lo, run.hi, run.tag),
+                        self.min,
+                        run.hi,
+                    ))
                 } else if run.lo > h.hi {
                     let idx = arena.push(run, self.head);
-                    Some(RunList { head: Some(idx), ascending: false, min: self.min, max: run.hi })
+                    Some(RunList {
+                        head: Some(idx),
+                        ascending: false,
+                        min: self.min,
+                        max: run.hi,
+                    })
                 } else {
                     None
                 }
@@ -218,7 +252,12 @@ impl RunList {
     fn replace_head(&self, arena: &mut RunArena, merged: NullRun, min: u32, max: u32) -> RunList {
         let tail = self.head.and_then(|idx| arena.tail(idx));
         let idx = arena.push(merged, tail);
-        RunList { head: Some(idx), ascending: self.ascending, min, max }
+        RunList {
+            head: Some(idx),
+            ascending: self.ascending,
+            min,
+            max,
+        }
     }
 
     fn to_vec(&self, arena: &RunArena) -> Nulls {
@@ -278,7 +317,8 @@ fn normalize_from_states(raw: &std::collections::BTreeSet<NullState>) -> Nulls {
     if raw.is_empty() {
         return Vec::new();
     }
-    let mut merged: Vec<(u32, u32, Nullability)> = raw.iter().map(|ns| (ns.tag, ns.rel, ns.mask)).collect();
+    let mut merged: Vec<(u32, u32, Nullability)> =
+        raw.iter().map(|ns| (ns.tag, ns.rel, ns.mask)).collect();
     merged.sort_unstable_by_key(|&(tag, rel, _)| (tag, rel));
     let mut by_rel: Vec<(u32, u32, Nullability)> = Vec::with_capacity(merged.len());
     for (tag, rel, mask) in merged {
@@ -290,7 +330,12 @@ fn normalize_from_states(raw: &std::collections::BTreeSet<NullState>) -> Nulls {
         }
         by_rel.push((tag, rel, mask));
     }
-    canonical(by_rel.into_iter().map(|(tag, rel, mask)| NullRun::tagged(mask, rel, rel, tag)).collect())
+    canonical(
+        by_rel
+            .into_iter()
+            .map(|(tag, rel, mask)| NullRun::tagged(mask, rel, rel, tag))
+            .collect(),
+    )
 }
 
 const MAX_EXPANDED_NULL_STATES: u64 = 1_000_000;
@@ -299,7 +344,13 @@ const MAX_EXPANDED_NULL_STATES: u64 = 1_000_000;
 fn expand_to_states(runs: &Nulls) -> Vec<NullState> {
     let bounded_total: u64 = runs
         .iter()
-        .map(|r| if r.hi == u32::MAX { 0 } else { (r.hi - r.lo) as u64 + 1 })
+        .map(|r| {
+            if r.hi == u32::MAX {
+                0
+            } else {
+                (r.hi - r.lo) as u64 + 1
+            }
+        })
         .sum();
     assert!(
         bounded_total <= MAX_EXPANDED_NULL_STATES,
@@ -387,7 +438,10 @@ fn and_runs(a: &Nulls, b: &Nulls) -> Nulls {
             let rb = with_tag(b, tb);
             let both = and_runs_tag(&ra, &rb, ta);
             if tb != ta {
-                let retagged = both.iter().map(|r| NullRun::tagged(r.mask, r.lo, r.hi, tb)).collect();
+                let retagged = both
+                    .iter()
+                    .map(|r| NullRun::tagged(r.mask, r.lo, r.hi, tb))
+                    .collect();
                 out = or_runs(&out, &retagged);
             }
             out = or_runs(&out, &both);
@@ -411,8 +465,14 @@ fn and_runs_tag(a: &Nulls, b: &Nulls, tag: u32) -> Nulls {
             continue;
         }
         let hi = hi_excl - 1;
-        let ma = a.iter().find(|r| r.lo as u64 <= lo && hi <= r.hi as u64).map(|r| r.mask);
-        let mb = b.iter().find(|r| r.lo as u64 <= lo && hi <= r.hi as u64).map(|r| r.mask);
+        let ma = a
+            .iter()
+            .find(|r| r.lo as u64 <= lo && hi <= r.hi as u64)
+            .map(|r| r.mask);
+        let mb = b
+            .iter()
+            .find(|r| r.lo as u64 <= lo && hi <= r.hi as u64)
+            .map(|r| r.mask);
         if let (Some(ma), Some(mb)) = (ma, mb) {
             let mask = ma.and(mb);
             if mask != Nullability::NEVER {
@@ -435,7 +495,9 @@ fn and_mask_runs(a: &Nulls, mask: Nullability) -> Nulls {
 }
 
 fn add_rel_runs(a: &Nulls, rel: u32) -> Nulls {
-    a.iter().map(|r| NullRun::tagged(r.mask, r.lo + rel, r.hi + rel, r.tag)).collect()
+    a.iter()
+        .map(|r| NullRun::tagged(r.mask, r.lo + rel, r.hi + rel, r.tag))
+        .collect()
 }
 
 /// Merges sorted, same-mask, possibly-overlapping runs into non-overlapping ones, one linear pass.
@@ -738,7 +800,10 @@ impl NullsBuilder {
     fn materialized_pair(&mut self, a: NullsId, b: NullsId) -> (Nulls, Nulls) {
         self.get_set_ref(a);
         self.get_set_ref(b);
-        (self.array[a.0 as usize].clone(), self.array[b.0 as usize].clone())
+        (
+            self.array[a.0 as usize].clone(),
+            self.array[b.0 as usize].clone(),
+        )
     }
 
     fn get_set_ref(&mut self, set_id: NullsId) -> &Nulls {
@@ -769,7 +834,12 @@ impl NullsBuilder {
                 .map(|r| NullRun::new(r.mask, r.lo + offset, r.hi + offset));
         }
         match self.array[root.0 as usize].as_slice() {
-            [only] => Some(NullRun::tagged(only.mask, only.lo + offset, only.hi + offset, only.tag)),
+            [only] => Some(NullRun::tagged(
+                only.mask,
+                only.lo + offset,
+                only.hi + offset,
+                only.tag,
+            )),
             _ => None,
         }
     }
@@ -866,7 +936,11 @@ impl NullsBuilder {
     // is already list-backed the other way.
     fn run_list_for_extend(&mut self, big: NullsId, ascending: bool) -> Option<RunList> {
         if let Some(list) = self.run_list_of[big.0 as usize] {
-            return if list.ascending == ascending { Some(list) } else { None };
+            return if list.ascending == ascending {
+                Some(list)
+            } else {
+                None
+            };
         }
         let runs = self.get_set_ref(big).clone();
         let mut list = RunList::empty(ascending);
@@ -911,7 +985,11 @@ impl NullsBuilder {
         if set1 == set2 {
             return set1;
         }
-        let key = Key { op: Operation::Or, left: set1, right: set2 };
+        let key = Key {
+            op: Operation::Or,
+            left: set1,
+            right: set2,
+        };
         if let Some(v) = self.is_created(&key) {
             return *v;
         }
@@ -943,7 +1021,11 @@ impl NullsBuilder {
         if set1 == set2 {
             return set1;
         }
-        let key = Key { op: Operation::Inter, left: set1, right: set2 };
+        let key = Key {
+            op: Operation::Inter,
+            left: set1,
+            right: set2,
+        };
         if let Some(v) = self.is_created(&key) {
             return *v;
         }
@@ -985,7 +1067,8 @@ impl NullsBuilder {
             runs.iter()
                 .filter_map(|r| {
                     let not_mask = Nullability::ALWAYS.and(r.mask.not());
-                    (not_mask != Nullability::NEVER).then(|| NullRun::tagged(not_mask, r.lo, r.hi, r.tag))
+                    (not_mask != Nullability::NEVER)
+                        .then(|| NullRun::tagged(not_mask, r.lo, r.hi, r.tag))
                 })
                 .collect(),
         );
@@ -1055,12 +1138,22 @@ mod runlist_tests {
     fn ascending_prepend_builds_correct_order() {
         let mut a = RunArena::default();
         let l = RunList::empty(true);
-        let l = l.try_insert_extreme(&mut a, r(Nullability::ALWAYS, 5, 5)).unwrap();
-        let l = l.try_insert_extreme(&mut a, r(Nullability::ALWAYS, 3, 3)).unwrap();
-        let l = l.try_insert_extreme(&mut a, r(Nullability::ALWAYS, 0, 1)).unwrap();
+        let l = l
+            .try_insert_extreme(&mut a, r(Nullability::ALWAYS, 5, 5))
+            .unwrap();
+        let l = l
+            .try_insert_extreme(&mut a, r(Nullability::ALWAYS, 3, 3))
+            .unwrap();
+        let l = l
+            .try_insert_extreme(&mut a, r(Nullability::ALWAYS, 0, 1))
+            .unwrap();
         assert_eq!(
             l.to_vec(&a),
-            vec![r(Nullability::ALWAYS, 0, 1), r(Nullability::ALWAYS, 3, 3), r(Nullability::ALWAYS, 5, 5)]
+            vec![
+                r(Nullability::ALWAYS, 0, 1),
+                r(Nullability::ALWAYS, 3, 3),
+                r(Nullability::ALWAYS, 5, 5)
+            ]
         );
     }
 
@@ -1068,12 +1161,22 @@ mod runlist_tests {
     fn descending_prepend_builds_correct_order() {
         let mut a = RunArena::default();
         let l = RunList::empty(false);
-        let l = l.try_insert_extreme(&mut a, r(Nullability::END, 0, 0)).unwrap();
-        let l = l.try_insert_extreme(&mut a, r(Nullability::END, 2, 2)).unwrap();
-        let l = l.try_insert_extreme(&mut a, r(Nullability::END, 10, 12)).unwrap();
+        let l = l
+            .try_insert_extreme(&mut a, r(Nullability::END, 0, 0))
+            .unwrap();
+        let l = l
+            .try_insert_extreme(&mut a, r(Nullability::END, 2, 2))
+            .unwrap();
+        let l = l
+            .try_insert_extreme(&mut a, r(Nullability::END, 10, 12))
+            .unwrap();
         assert_eq!(
             l.to_vec(&a),
-            vec![r(Nullability::END, 0, 0), r(Nullability::END, 2, 2), r(Nullability::END, 10, 12)]
+            vec![
+                r(Nullability::END, 0, 0),
+                r(Nullability::END, 2, 2),
+                r(Nullability::END, 10, 12)
+            ]
         );
     }
 
@@ -1081,8 +1184,12 @@ mod runlist_tests {
     fn touching_same_mask_coalesces_at_head_only() {
         let mut a = RunArena::default();
         let l = RunList::empty(true);
-        let l = l.try_insert_extreme(&mut a, r(Nullability::ALWAYS, 5, 5)).unwrap();
-        let l = l.try_insert_extreme(&mut a, r(Nullability::ALWAYS, 4, 4)).unwrap();
+        let l = l
+            .try_insert_extreme(&mut a, r(Nullability::ALWAYS, 5, 5))
+            .unwrap();
+        let l = l
+            .try_insert_extreme(&mut a, r(Nullability::ALWAYS, 4, 4))
+            .unwrap();
         assert_eq!(l.to_vec(&a), vec![r(Nullability::ALWAYS, 4, 5)]);
     }
 
@@ -1090,37 +1197,62 @@ mod runlist_tests {
     fn touching_different_mask_does_not_coalesce() {
         let mut a = RunArena::default();
         let l = RunList::empty(true);
-        let l = l.try_insert_extreme(&mut a, r(Nullability::ALWAYS, 5, 5)).unwrap();
-        let l = l.try_insert_extreme(&mut a, r(Nullability::END, 4, 4)).unwrap();
-        assert_eq!(l.to_vec(&a), vec![r(Nullability::END, 4, 4), r(Nullability::ALWAYS, 5, 5)]);
+        let l = l
+            .try_insert_extreme(&mut a, r(Nullability::ALWAYS, 5, 5))
+            .unwrap();
+        let l = l
+            .try_insert_extreme(&mut a, r(Nullability::END, 4, 4))
+            .unwrap();
+        assert_eq!(
+            l.to_vec(&a),
+            vec![r(Nullability::END, 4, 4), r(Nullability::ALWAYS, 5, 5)]
+        );
     }
 
     #[test]
     fn overlapping_extreme_is_rejected() {
         let mut a = RunArena::default();
         let l = RunList::empty(true);
-        let l = l.try_insert_extreme(&mut a, r(Nullability::ALWAYS, 5, 7)).unwrap();
-        assert!(l.try_insert_extreme(&mut a, r(Nullability::ALWAYS, 6, 6)).is_none());
-        assert!(l.try_insert_extreme(&mut a, r(Nullability::ALWAYS, 3, 4)).is_some());
+        let l = l
+            .try_insert_extreme(&mut a, r(Nullability::ALWAYS, 5, 7))
+            .unwrap();
+        assert!(l
+            .try_insert_extreme(&mut a, r(Nullability::ALWAYS, 6, 6))
+            .is_none());
+        assert!(l
+            .try_insert_extreme(&mut a, r(Nullability::ALWAYS, 3, 4))
+            .is_some());
     }
 
     #[test]
     fn min_max_track_correctly_in_both_directions() {
         let mut a = RunArena::default();
         let l = RunList::empty(true);
-        let l = l.try_insert_extreme(&mut a, r(Nullability::ALWAYS, 10, 10)).unwrap();
+        let l = l
+            .try_insert_extreme(&mut a, r(Nullability::ALWAYS, 10, 10))
+            .unwrap();
         assert_eq!((l.min, l.max), (10, 10));
-        let l = l.try_insert_extreme(&mut a, r(Nullability::ALWAYS, 5, 5)).unwrap();
+        let l = l
+            .try_insert_extreme(&mut a, r(Nullability::ALWAYS, 5, 5))
+            .unwrap();
         assert_eq!((l.min, l.max), (5, 10));
-        let l = l.try_insert_extreme(&mut a, r(Nullability::ALWAYS, 4, 4)).unwrap();
+        let l = l
+            .try_insert_extreme(&mut a, r(Nullability::ALWAYS, 4, 4))
+            .unwrap();
         assert_eq!((l.min, l.max), (4, 10));
 
         let d = RunList::empty(false);
-        let d = d.try_insert_extreme(&mut a, r(Nullability::END, 0, 0)).unwrap();
+        let d = d
+            .try_insert_extreme(&mut a, r(Nullability::END, 0, 0))
+            .unwrap();
         assert_eq!((d.min, d.max), (0, 0));
-        let d = d.try_insert_extreme(&mut a, r(Nullability::END, 5, 5)).unwrap();
+        let d = d
+            .try_insert_extreme(&mut a, r(Nullability::END, 5, 5))
+            .unwrap();
         assert_eq!((d.min, d.max), (0, 5));
-        let d = d.try_insert_extreme(&mut a, r(Nullability::END, 6, 6)).unwrap();
+        let d = d
+            .try_insert_extreme(&mut a, r(Nullability::END, 6, 6))
+            .unwrap();
         assert_eq!((d.min, d.max), (0, 6));
     }
 
@@ -1128,8 +1260,12 @@ mod runlist_tests {
     fn wrong_direction_is_rejected() {
         let mut a = RunArena::default();
         let l = RunList::empty(true);
-        let l = l.try_insert_extreme(&mut a, r(Nullability::ALWAYS, 5, 5)).unwrap();
-        assert!(l.try_insert_extreme(&mut a, r(Nullability::ALWAYS, 10, 10)).is_none());
+        let l = l
+            .try_insert_extreme(&mut a, r(Nullability::ALWAYS, 5, 5))
+            .unwrap();
+        assert!(l
+            .try_insert_extreme(&mut a, r(Nullability::ALWAYS, 10, 10))
+            .is_none());
     }
 
     #[test]
@@ -1141,7 +1277,12 @@ mod runlist_tests {
             state ^= state << 17;
             state
         };
-        let masks = [Nullability::ALWAYS, Nullability::END, Nullability::BEGIN, Nullability::CENTER];
+        let masks = [
+            Nullability::ALWAYS,
+            Nullability::END,
+            Nullability::BEGIN,
+            Nullability::CENTER,
+        ];
         for _ in 0..200 {
             let mut arena = RunArena::default();
             let ascending = next() % 2 == 0;
@@ -1167,7 +1308,9 @@ mod runlist_tests {
                     break;
                 }
                 let run = r(mask, lo as u32, hi as u32);
-                list = list.try_insert_extreme(&mut arena, run).expect("strictly-extreme by construction");
+                list = list
+                    .try_insert_extreme(&mut arena, run)
+                    .expect("strictly-extreme by construction");
                 eager = or_runs(&eager, &vec![run]);
             }
             assert_eq!(list.to_vec(&arena), eager, "ascending={ascending}");

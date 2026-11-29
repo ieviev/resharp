@@ -79,8 +79,7 @@ pub(crate) fn calc_prefix_sets_inner(
             {
                 let bytes = b.solver_ref().collect_bytes(set).len();
                 let limit = if bytes >= 128 { 16 } else { 64 };
-                if result.len() >= limit
-                    && result[result.len() - limit..].iter().all(|&s| s == set)
+                if result.len() >= limit && result[result.len() - limit..].iter().all(|&s| s == set)
                 {
                     break;
                 }
@@ -373,7 +372,9 @@ fn compute_fwd(b: &mut RegexBuilder, node: NodeId) -> Result<FwdSets, crate::Err
     let fwd_body_stripped = strip_leading_lookbehind(b, stripped_node);
     let mut fwd_potential_sets = calc_potential_start(b, fwd_body, 16, 64, false)?;
     if fwd_potential_sets.len() == 16
-        && fwd_potential_sets.iter().all(|&s| b.solver_ref().single_byte(s).is_some())
+        && fwd_potential_sets
+            .iter()
+            .all(|&s| b.solver_ref().single_byte(s).is_some())
     {
         fwd_potential_sets = calc_potential_start(b, fwd_body, 64, 64, false)?;
     }
@@ -470,8 +471,8 @@ fn scan_cost(b: &mut RegexBuilder, sets: &[TSetId], dir: Direction, body_shape: 
         .enumerate()
         .filter(|&(_, (&f, _))| f > 0)
         .min_by_key(|&(_, (&f, _))| f);
-    let single_position = matches!(dir, Direction::Fwd)
-        && rarest.is_some_and(|(_, (_, &c))| c > 16);
+    let single_position =
+        matches!(dir, Direction::Fwd) && rarest.is_some_and(|(_, (_, &c))| c > 16);
     let fire = if single_position {
         rarest.map(|(_, (&f, _))| f as f64).unwrap_or(total) / total
     } else {
@@ -678,7 +679,9 @@ fn try_build_fwd_search_raw(
         } else {
             RARE_BYTE_FREQ_LIMIT
         };
-        if lit_len == byte_sets_raw.len() || crate::simd::BYTE_FREQ[lit.rare_byte() as usize] < limit {
+        if lit_len == byte_sets_raw.len()
+            || crate::simd::BYTE_FREQ[lit.rare_byte() as usize] < limit
+        {
             return Ok(Some(crate::accel::FwdPrefixSearch::Literal(lit)));
         }
     }
@@ -1058,8 +1061,15 @@ pub(crate) fn select_prefix(
         return Ok((None, None, None));
     }
     let _ = force_convergence;
-    let (kind, skip, is_match_fwd, selected_cost, rev_stripped) =
-        select_prefix_simd(b, node, rev_start, has_look, min_len, no_fwd_prefix, hardened)?;
+    let (kind, skip, is_match_fwd, selected_cost, rev_stripped) = select_prefix_simd(
+        b,
+        node,
+        rev_start,
+        has_look,
+        min_len,
+        no_fwd_prefix,
+        hardened,
+    )?;
     #[cfg(not(feature = "convergence_prefix"))]
     let _ = (selected_cost, rev_stripped);
     #[cfg(feature = "convergence_prefix")]
@@ -1126,14 +1136,12 @@ fn resume_loops_die_fast(
             break;
         }
     }
-    let last_mandatory = spine
-        .iter()
-        .rposition(|&h| b.get_min_max_length(h).0 > 0);
+    let last_mandatory = spine.iter().rposition(|&h| b.get_min_max_length(h).0 > 0);
     for (idx, &head) in spine.iter().enumerate() {
         if !head.is_star(b) {
             continue;
         }
-        if last_mandatory.is_none_or(|m| idx > m) {
+        if !last_mandatory.is_some_and(|m| idx <= m) {
             continue;
         }
         let stopper = loop_stopper_set(b, head.left(b))?;
@@ -1388,7 +1396,16 @@ fn try_convergence_prefix(
     fwd_node: NodeId,
     rev_stripped: NodeId,
     force: bool,
-) -> Result<Option<(PrefixKind, crate::accel::RevTeddySearch, NodeId, NodeId, u64)>, Error> {
+) -> Result<
+    Option<(
+        PrefixKind,
+        crate::accel::RevTeddySearch,
+        NodeId,
+        NodeId,
+        u64,
+    )>,
+    Error,
+> {
     let (fwd_min, fwd_max) = b.get_min_max_length(fwd_node);
     if fwd_min == 0 {
         return Ok(None);
@@ -1400,8 +1417,7 @@ fn try_convergence_prefix(
     {
         return Ok(None);
     }
-    let Some((conv_node, run, l_rep)) = crate::find_inner_literal(b, rev_stripped)
-    else {
+    let Some((conv_node, run, l_rep)) = crate::find_inner_literal(b, rev_stripped) else {
         return Ok(None);
     };
     let Some(b_node) = convergence_right_node(b, fwd_node, &run) else {
@@ -1447,9 +1463,8 @@ fn try_convergence_prefix(
     }
     let b_potential = calc_potential_start(b, b_node, 16, 64, false)?;
     let b_shape = classify_body_shape(b, b_node, &b_potential);
-    let bounded_context = b_max == 0
-        && b_node.contains_lookaround(b)
-        && conv_context_fixpoint(b, b_node);
+    let bounded_context =
+        b_max == 0 && b_node.contains_lookaround(b) && conv_context_fixpoint(b, b_node);
     if !force
         && b_node != NodeId::EPS
         && !bounded_context
@@ -1542,9 +1557,7 @@ fn fwd_interior_quadratic(b: &mut RegexBuilder, node: NodeId) -> bool {
         }
         if hmax == u32::MAX && !prior_leads.is_empty() {
             let body = loop_body_class(b, head).unwrap_or(lead);
-            let loop_chains_candidates = prior_leads
-                .iter()
-                .all(|&p| b.solver().is_sat_id(p, body));
+            let loop_chains_candidates = prior_leads.iter().all(|&p| b.solver().is_sat_id(p, body));
             if loop_chains_candidates {
                 if !is_pure_trailing_run(b, head) {
                     return true;
@@ -1573,11 +1586,26 @@ fn select_prefix_simd(
     min_len: u32,
     no_fwd_prefix: bool,
     hardened: bool,
-) -> Result<(Option<PrefixKind>, Option<crate::accel::RevTeddySearch>, Option<crate::accel::FwdPrefixSearch>, u64, NodeId), Error> {
+) -> Result<
+    (
+        Option<PrefixKind>,
+        Option<crate::accel::RevTeddySearch>,
+        Option<crate::accel::FwdPrefixSearch>,
+        u64,
+        NodeId,
+    ),
+    Error,
+> {
     if min_len == 0 {
         if !no_fwd_prefix && has_look && node.contains_lookbehind(b) {
             if let Some(fp) = try_build_fwd_lb(b, node)? {
-                return Ok((Some(PrefixKind::AnchoredFwdLb(fp)), None, None, u64::MAX, NodeId::BOT));
+                return Ok((
+                    Some(PrefixKind::AnchoredFwdLb(fp)),
+                    None,
+                    None,
+                    u64::MAX,
+                    NodeId::BOT,
+                ));
             }
         }
         return Ok((None, None, None, u64::MAX, NodeId::BOT));
@@ -1596,7 +1624,12 @@ fn select_prefix_simd(
         Some(compute_rev(b, node, rev_start)?)
     };
     let (rev_usable, rev_cost) = rev_summary(b, rev_start, rev_opt.as_ref());
-    let fwd_wins = !fwd_quad && (if bounded { !rev_usable || fwd_cost <= rev_cost.saturating_mul(2) } else { fwd_cost < rev_cost });
+    let fwd_wins = !fwd_quad
+        && (if bounded {
+            !rev_usable || fwd_cost <= rev_cost.saturating_mul(2)
+        } else {
+            fwd_cost < rev_cost
+        });
 
     let fwd_candidate = if fwd_quad {
         None
@@ -1668,7 +1701,11 @@ fn select_prefix_simd(
         && matches!(&fwd_candidate, Some(PrefixKind::AnchoredFwd(fp)) if fp.is_literal() && fp.len() as u32 == max_len);
     if fwd_wins || no_fwd_prefix || exact_literal {
         if let Some(kind) = fwd_candidate {
-            let skip = if hardened { try_rev(b).map(|(_, s)| s) } else { None };
+            let skip = if hardened {
+                try_rev(b).map(|(_, s)| s)
+            } else {
+                None
+            };
             return Ok((Some(kind), skip, None, fwd_cost, rev_stripped));
         }
     }
@@ -1862,10 +1899,18 @@ fn try_build_fwd_lb(
     }
     let lb_body = b.mk_concat(lb_stripped, body);
     #[cfg(feature = "debug")]
-    eprintln!("  [try_build_fwd_lb] lb_stripped={:?}, body={:?}, lb_body={:?}", b.pp(lb_stripped), b.pp(body), b.pp(lb_body));
+    eprintln!(
+        "  [try_build_fwd_lb] lb_stripped={:?}, body={:?}, lb_body={:?}",
+        b.pp(lb_stripped),
+        b.pp(body),
+        b.pp(lb_body)
+    );
     let result = build_fwd_prefix(b, lb_body);
     #[cfg(feature = "debug")]
-    eprintln!("  [try_build_fwd_lb] result={:?}", result.as_ref().map(|_| "Some"));
+    eprintln!(
+        "  [try_build_fwd_lb] result={:?}",
+        result.as_ref().map(|_| "Some")
+    );
     result
 }
 
