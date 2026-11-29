@@ -4170,6 +4170,39 @@ impl RegexBuilder {
         )
     }
 
+    fn star_absorbs_chain(&self, star: NodeId, chain: NodeId) -> bool {
+        let body = self.get_left(star);
+        if body.contains_lookaround(self) || body.contains_tags(self) {
+            return false;
+        }
+        let mut cur = chain;
+        loop {
+            let (factor, rest) = if self.get_kind(cur) == Kind::Concat {
+                (self.get_left(cur), Some(self.get_right(cur)))
+            } else {
+                (cur, None)
+            };
+            if !self.is_body_or_opt_body(factor, body) {
+                return false;
+            }
+            match rest {
+                Some(r) => cur = r,
+                None => return true,
+            }
+        }
+    }
+
+    fn is_body_or_opt_body(&self, factor: NodeId, body: NodeId) -> bool {
+        if factor == body {
+            return true;
+        }
+        if self.get_kind(factor) != Kind::Union {
+            return false;
+        }
+        let (l, r) = (self.get_left(factor), self.get_right(factor));
+        (l == NodeId::EPS && r == body) || (r == NodeId::EPS && l == body)
+    }
+
     fn attempt_rw_union_2_inner(&mut self, left: NodeId, right: NodeId) -> Option<NodeId> {
         use Kind::*;
 
@@ -4178,6 +4211,13 @@ impl RegexBuilder {
         }
         if left == right {
             return Some(left);
+        }
+
+        if left.is_star(self) && self.star_absorbs_chain(left, right) {
+            return Some(left);
+        }
+        if right.is_star(self) && self.star_absorbs_chain(right, left) {
+            return Some(right);
         }
 
         if right.is_inter(self) && right.any_inter_component(self, |v| v == left) {
@@ -4517,6 +4557,64 @@ impl RegexBuilder {
         Some(self.mk_concat(heads, tail))
     }
 
+    fn pure_for_derivative(&self, node: NodeId) -> bool {
+        !node.contains_lookaround(self) && !node.contains_tags(self) && !self.contains_anchors(node)
+    }
+
+    fn derivative_targets(&mut self, node: NodeId) -> Option<Vec<(NodeId, TSetId)>> {
+        let der = self.der(node, Nullability::CENTER).ok()?;
+        let mut targets = Vec::new();
+        self.collect_der_targets(der, TSetId::FULL, &mut targets);
+        Some(targets)
+    }
+
+    fn nullable_byte_set(&mut self, node: NodeId) -> Option<TSetId> {
+        let targets = self.derivative_targets(node)?;
+        let mut out = TSetId::EMPTY;
+        for (t, set) in targets {
+            if self.nullability(t).has(Nullability::CENTER) {
+                out = self.solver().or_id(out, set);
+            }
+        }
+        Some(out)
+    }
+
+    fn pred_inter_by_derivative(&mut self, p: NodeId, x: NodeId) -> Option<NodeId> {
+        if !p.is_pred(self) || !self.pure_for_derivative(x) {
+            return None;
+        }
+        let nullable = self.nullable_byte_set(x)?;
+        let head = p.pred_tset(self);
+        let psi = self.solver().and_id(head, nullable);
+        if self.solver().is_empty_id(psi) {
+            return Some(NodeId::BOT);
+        }
+        Some(self.mk_pred(psi))
+    }
+
+    fn chain_inter_by_derivative(&mut self, chain: NodeId, x: NodeId) -> Option<NodeId> {
+        if !chain.is_concat(self) || !chain.left(self).is_pred(self) || !self.pure_for_derivative(x)
+        {
+            return None;
+        }
+        let head = chain.left(self).pred_tset(self);
+        let tail = chain.right(self);
+        let targets = self.derivative_targets(x)?;
+        let mut hits = Vec::new();
+        for (t, set) in targets {
+            let part = self.solver().and_id(head, set);
+            if !self.solver().is_empty_id(part) {
+                hits.push((t, part));
+            }
+        }
+        let &[(t, part)] = hits.as_slice() else {
+            return None;
+        };
+        let head_node = self.mk_pred(part);
+        let rest = self.mk_inter(tail, t);
+        Some(self.mk_concat(head_node, rest))
+    }
+
     fn attempt_rw_inter_2_inner(&mut self, left: NodeId, right: NodeId) -> Option<NodeId> {
         if cfg!(feature = "norewrite") {
             return None;
@@ -4554,6 +4652,15 @@ impl RegexBuilder {
             let psi = solver.and_id(l, r);
             let rewrite = self.mk_pred(psi);
             return Some(rewrite);
+        }
+
+        for (p, x) in [(left, right), (right, left)] {
+            if let Some(rw) = self.pred_inter_by_derivative(p, x) {
+                return Some(rw);
+            }
+            if let Some(rw) = self.chain_inter_by_derivative(p, x) {
+                return Some(rw);
+            }
         }
 
         for (a, b) in [(left, right), (right, left)] {

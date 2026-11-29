@@ -24,7 +24,7 @@ potential_rev = "c;.;."
 [[test]]
 name = "complex_lookahead"
 pattern = 'a.+(?=.*f)(?=.*e)(?=c)'
-potential_rev = "[cef];.;.;.;."
+potential_rev = "[ef];.;.;.;."
 
 
 [[test]]

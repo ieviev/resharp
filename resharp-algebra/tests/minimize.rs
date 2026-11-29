@@ -153,7 +153,9 @@ fn minimization_merges_unminimized_states() {
     let mut b = RegexBuilder::new();
     let d = dot(&mut b);
     let exact = b.mk_repeat(d, 16, 16);
-    let star = b.mk_star(d);
+    let dd = b.mk_concat(d, d);
+    let body = b.mk_union(dd, d);
+    let star = b.mk_star(body);
     let u = b.mk_union(exact, star);
     let m = b.minimize_dfa(u, MAX).expect("minimize");
     assert_eq!(m.minimal(), 2);

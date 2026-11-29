@@ -12596,8 +12596,6 @@ fn algebra_simplify_is_language_preserving_and_smaller() {
             "7[26]|8[048]|0[48]|4[048]|2[048]|1[26]|3[26]|9[26]|5[26]|6[048]",
             "(0[48]|[13579][26]|[2468][048])",
         ),
-        ("[a-z]+|[a-z]{2}", "[a-z]+"),
-        ("(abc|abd)&_*b_*", "ab[cd]"),
         ("x(ab|cb)|x(a|c)d", "x[ac][bd]"),
     ];
     for &(pat, want) in cases {
@@ -13893,4 +13891,13 @@ fn multiline_hint_only_when_multiline_false_compiles() {
     ));
     let err = Regex::new(r"(?=a)\b").err().unwrap();
     assert!(!err.to_string().contains("multiline"), "{err}");
+}
+
+#[test]
+fn construction_reduces_absorbed_union_and_wildcard_intersection() {
+    for (pat, want) in [("[a-z]+|[a-z]{2}", "[a-z]+"), ("(abc|abd)&_*b_*", "ab[cd]")] {
+        let mut b = resharp_algebra::RegexBuilder::new();
+        let node = resharp_parser::parse_ast(&mut b, pat).unwrap();
+        assert_eq!(b.pp(node), want, "pattern={pat}");
+    }
 }
