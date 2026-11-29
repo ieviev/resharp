@@ -48,6 +48,7 @@ pub struct RegexDump {
     pub rev_end_nullable: bool,
     pub fwd_begin_anchored: bool,
     pub fwd_lb_stripped: bool,
+    pub full_anchored: bool,
     pub rev_end_anchored: bool,
     pub has_bounded: bool,
     pub fwd_lb_body_nullable: bool,
@@ -255,6 +256,7 @@ impl Regex {
             prefix: self.prefix.clone(),
             fwd_begin_anchored: self.fwd_begin_anchored,
             fwd_lb_stripped: self.fwd_lb_stripped,
+            full_anchored: self.full_anchored,
             find_all: self.find_all,
             class_plus: self.class_plus,
             fwd: if uses_fwd {
@@ -373,6 +375,7 @@ impl Regex {
             is_empty_lang: dump.is_empty_lang,
             fwd_begin_anchored: dump.fwd_begin_anchored,
             fwd_lb_stripped: dump.fwd_lb_stripped,
+            full_anchored: dump.full_anchored,
             find_all: dump.find_all,
             class_plus: dump.class_plus,
             initial_nullability: dump.initial_nullability,
@@ -398,5 +401,26 @@ impl Regex {
             #[cfg(feature = "stream")]
             stream_cache: StreamCache::default(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Regex;
+
+    #[test]
+    fn load_preserves_full_anchored() {
+        for (pattern, expected) in [
+            (r"\Aabc\z", true),
+            (r"\A[a-c]+\z", true),
+            (r"\Aabc", false),
+            (r"abc\z", false),
+            (r"\Aabc(?!x)\z", false),
+        ] {
+            let re = Regex::new(pattern).unwrap();
+            assert_eq!(re.full_anchored, expected, "{pattern}");
+            let loaded = Regex::load(&re.dump().unwrap()).unwrap();
+            assert_eq!(loaded.full_anchored, re.full_anchored, "{pattern}");
+        }
     }
 }

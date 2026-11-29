@@ -739,6 +739,10 @@ fn try_build_fwd_search_raw(
         return try_build_fwd_range_prefix(byte_sets_raw, rarest_idx, allow_common).map(|r| r.0);
     }
 
+    if byte_sets_raw.len() > 16 {
+        return try_build_fwd_range_prefix(byte_sets_raw, rarest_idx, allow_common).map(|r| r.0);
+    }
+
     if rarest_len > 16 {
         return try_build_fwd_range_prefix(byte_sets_raw, rarest_idx, false).map(|r| r.0);
     }
