@@ -999,3 +999,21 @@ name = "negated_ascii_class_bounded_min2_default"
 pattern = '[^,]{2,}'
 input = "õõ"
 matches = [[0, 4]]
+
+[[test]]
+name = "counted_body_union_with_empty_intersection_arm"
+pattern = "_+\u0008&@?c\u001a|_._@|"
+input = "_"
+matches = [[0, 0], [1, 1]]
+
+[[test]]
+name = "empty_intersection_arm_derivative_stays_empty"
+pattern = "_+\u0008&(|@)c\u001a"
+input = "x\u0008"
+matches = []
+
+[[test]]
+name = "counted_body_long_prefix_no_match_overflow"
+pattern = "                   _\u0003\u0000]"
+input = "|\u0000]"
+matches = []

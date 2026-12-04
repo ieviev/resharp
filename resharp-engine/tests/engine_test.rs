@@ -13901,3 +13901,9 @@ fn construction_reduces_absorbed_union_and_wildcard_intersection() {
         assert_eq!(b.pp(node), want, "pattern={pat}");
     }
 }
+
+#[test]
+fn wildcard_intersection_counted_body_non_utf8_input() {
+    let re = Regex::new("\\w&.+").unwrap();
+    re.find_all(b"4\0\0\xcdK").unwrap();
+}

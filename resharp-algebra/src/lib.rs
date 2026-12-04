@@ -387,7 +387,8 @@ pub struct RegexBuilder {
     /// maximum total nodes before matcher construction returns `NodeCapacityExceeded`.
     pub max_node_capacity: usize,
     der_analysis: Option<DerAnalysis>,
-    mk_binary_memo: FxHashMap<(TRegexId, TRegexId), TRegexId>,
+    mk_binary_memo: FxHashMap<(TRegexId, TRegexId), (u32, TRegexId)>,
+    mk_binary_epoch: u32,
     run_suffix_memo: FxHashMap<(NodeId, NodeId), Vec<NodeId>>,
     clean_cache: FxHashMap<(TSet, TRegexId), TRegexId>,
     union_terms_cache: FxHashMap<(TSetId, Vec<TRegexId>), TRegexId>,
@@ -738,6 +739,7 @@ impl RegexBuilder {
             nsub_epoch: 0,
             nsub_stack: Vec::new(),
             mk_binary_memo: FxHashMap::default(),
+            mk_binary_epoch: 0,
             run_suffix_memo: FxHashMap::default(),
             clean_cache: FxHashMap::default(),
             union_terms_cache: FxHashMap::default(),
@@ -1037,8 +1039,13 @@ impl RegexBuilder {
         right: TRegexId,
         apply: &mut impl FnMut(&mut RegexBuilder, NodeId, NodeId) -> NodeId,
     ) -> TRegexId {
-        self.mk_binary_memo.clear();
-        self.mk_binary_inner(left, right, apply)
+        self.mk_binary_epoch = self.mk_binary_epoch.wrapping_add(1);
+        if self.mk_binary_epoch == 0 {
+            self.mk_binary_memo.clear();
+            self.mk_binary_epoch = 1;
+        }
+        let epoch = self.mk_binary_epoch;
+        self.mk_binary_inner(left, right, apply, epoch)
     }
 
     fn mk_binary_inner(
@@ -1046,11 +1053,16 @@ impl RegexBuilder {
         left: TRegexId,
         right: TRegexId,
         apply: &mut impl FnMut(&mut RegexBuilder, NodeId, NodeId) -> NodeId,
+        epoch: u32,
     ) -> TRegexId {
         if left == right {
             return self.mk_unary(left, &mut |b, n| apply(b, n, n));
         }
-        if let Some(&cached) = self.mk_binary_memo.get(&(left, right)) {
+        if let Some(&(_, cached)) = self
+            .mk_binary_memo
+            .get(&(left, right))
+            .filter(|e| e.0 == epoch)
+        {
             return cached;
         }
         let result = match self.tr_array[left.0 as usize] {
@@ -1060,35 +1072,35 @@ impl RegexBuilder {
                     self.mk_leaf(applied)
                 }
                 TRegex::ITE(c2, _then, _else) => {
-                    let then2 = self.mk_binary_inner(left, _then, apply);
-                    let else2 = self.mk_binary_inner(left, _else, apply);
+                    let then2 = self.mk_binary_inner(left, _then, apply, epoch);
+                    let else2 = self.mk_binary_inner(left, _else, apply, epoch);
                     self.mk_ite(c2, then2, else2)
                 }
             },
             TRegex::ITE(c1, _then1, _else1) => match self.tr_array[right.0 as usize] {
                 TRegex::Leaf(_) => {
-                    let then2 = self.mk_binary_inner(_then1, right, apply);
-                    let else2 = self.mk_binary_inner(_else1, right, apply);
+                    let then2 = self.mk_binary_inner(_then1, right, apply, epoch);
+                    let else2 = self.mk_binary_inner(_else1, right, apply, epoch);
                     self.mk_ite(c1, then2, else2)
                 }
                 TRegex::ITE(c2, _then2, _else2) => {
                     if c1 == c2 {
-                        let _then = self.mk_binary_inner(_then1, _then2, apply);
-                        let _else = self.mk_binary_inner(_else1, _else2, apply);
+                        let _then = self.mk_binary_inner(_then1, _then2, apply, epoch);
+                        let _else = self.mk_binary_inner(_else1, _else2, apply, epoch);
                         self.mk_ite(c1, _then, _else)
                     } else if c1.0 > c2.0 {
-                        let _then = self.mk_binary_inner(_then1, right, apply);
-                        let _else = self.mk_binary_inner(_else1, right, apply);
+                        let _then = self.mk_binary_inner(_then1, right, apply, epoch);
+                        let _else = self.mk_binary_inner(_else1, right, apply, epoch);
                         self.mk_ite(c1, _then, _else)
                     } else {
-                        let _then = self.mk_binary_inner(left, _then2, apply);
-                        let _else = self.mk_binary_inner(left, _else2, apply);
+                        let _then = self.mk_binary_inner(left, _then2, apply, epoch);
+                        let _else = self.mk_binary_inner(left, _else2, apply, epoch);
                         self.mk_ite(c2, _then, _else)
                     }
                 }
             },
         };
-        self.mk_binary_memo.insert((left, right), result);
+        self.mk_binary_memo.insert((left, right), (epoch, result));
         result
     }
 
