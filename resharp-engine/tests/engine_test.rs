@@ -12571,7 +12571,7 @@ fn convergence_prefix_is_match_no_quadratic() {
 
     let time_it = |input: &[u8]| -> f64 {
         let mut best = f64::INFINITY;
-        for _ in 0..3 {
+        for _ in 0..7 {
             let t = std::time::Instant::now();
             assert!(re.is_match(input).unwrap());
             best = best.min(t.elapsed().as_secs_f64());
@@ -12579,8 +12579,8 @@ fn convergence_prefix_is_match_no_quadratic() {
         best.max(1e-9)
     };
 
-    let small_elapsed = time_it(&build(10_000));
-    let large_elapsed = time_it(&build(160_000));
+    let small_elapsed = time_it(&build(100_000));
+    let large_elapsed = time_it(&build(1_600_000));
 
     let ratio = large_elapsed / small_elapsed;
     assert!(
