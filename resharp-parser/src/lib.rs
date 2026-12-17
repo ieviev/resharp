@@ -2166,6 +2166,361 @@ impl<'s> ResharpParser<'s> {
         tb: &mut TB<'s>,
     ) -> Result<NodeId> {
         match ast {
+            Ast::Repetition(r) => self.repetition_to_node_id(r, translator, tb),
+            Ast::Lookaround(g) => self.lookaround_to_node_id(g, translator, tb),
+            Ast::Group(g) => self.group_to_node_id(g, translator, tb),
+            Ast::Union(a) => self.union_to_node_id(a, translator, tb),
+            Ast::Concat(c) => self.concat_to_node_id(c, translator, tb),
+            Ast::Intersection(intersection) => self.intersection_to_node_id(intersection, translator, tb),
+            Ast::Complement(complement) => self.complement_to_node_id(complement, translator, tb),
+            _ => self.leaf_ast_to_node_id(ast, translator, tb),
+        }
+    }
+
+    fn repetition_to_node_id(
+        &mut self,
+        r: &ast::Repetition,
+        translator: &mut Option<Translator>,
+        tb: &mut TB<'s>,
+    ) -> Result<NodeId> {
+        let rep_span = r.span;
+        if Self::rep_hi(&r.op.kind) >= 2 && self.ast_has_capture(&r.ast) {
+            return Err(self.error(rep_span, ast::ErrorKind::CaptureGroupInRepetition));
+        }
+        let body = self.ast_to_node_id(&r.ast, translator, tb);
+        match body {
+            Ok(body) => match &r.op.kind {
+                ast::RepetitionKind::ZeroOrOne => {
+                    if opt_wrapper_loses_tag_conditionality(tb, body) {
+                        return Err(
+                            self.error(rep_span, ast::ErrorKind::Unsupported("`?` on a capture group that can match empty is not supported"))
+                        );
+                    }
+                    Ok(tb.mk_opt(body))
+                }
+                ast::RepetitionKind::ZeroOrMore => Ok(tb.mk_star(body)),
+                ast::RepetitionKind::OneOrMore => Ok(tb.mk_plus(body)),
+                ast::RepetitionKind::Range(r) => match r {
+                    ast::RepetitionRange::Exactly(n) => {
+                        if *n == 0 && body.contains_tags(tb) {
+                            return Err(self
+                                .error(rep_span, ast::ErrorKind::Unsupported("capture group repeated zero times never participates")));
+                        }
+                        Ok(tb.mk_repeat(body, *n, *n))
+                    }
+                    ast::RepetitionRange::AtLeast(n) => {
+                        if body.is_lookahead(tb) && body.right(tb) == NodeId::MISSING {
+                            Ok(if *n == 0 { tb.mk_opt(body) } else { body })
+                        } else {
+                            let rep = tb.mk_repeat(body, *n, *n);
+                            let st = tb.mk_star(body);
+                            Ok(tb.mk_concat(rep, st))
+                        }
+                    }
+
+                    ast::RepetitionRange::Bounded(n, m) => {
+                        if *m == 0 && body.contains_tags(tb) {
+                            return Err(self
+                                .error(rep_span, ast::ErrorKind::Unsupported("capture group repeated zero times never participates")));
+                        }
+                        if *n == 0
+                            && *m > 0
+                            && opt_wrapper_loses_tag_conditionality(tb, body)
+                        {
+                            return Err(self
+                                .error(rep_span, ast::ErrorKind::Unsupported("`?` on a capture group that can match empty is not supported")));
+                        }
+                        let variance = m.saturating_sub(*n);
+                        let has_fused_tail = (body.is_lookahead(tb)
+                            && body.right(tb) != NodeId::MISSING)
+                            || (body.is_lookbehind(tb)
+                                && body.right(tb) != NodeId::MISSING);
+                        if (variance >= 2
+                            && (body.is_lookahead(tb) || body.is_lookbehind(tb)))
+                            || (variance >= 1 && has_fused_tail)
+                        {
+                            return Err(self
+                                .error(rep_span, ast::ErrorKind::Unsupported("a variable-count repeat of a lookaround is not supported")));
+                        }
+                        Ok(tb.mk_repeat(body, *n, *m))
+                    }
+                },
+            },
+            Err(_) => body,
+        }
+    }
+
+    fn lookaround_to_node_id(
+        &mut self,
+        g: &ast::Lookaround,
+        translator: &mut Option<Translator>,
+        tb: &mut TB<'s>,
+    ) -> Result<NodeId> {
+        let depth = self.parser().lookaround_depth.get();
+        self.parser().lookaround_depth.set(depth + 1);
+        let body = self.ast_to_node_id(&g.ast, translator, tb);
+        self.parser().lookaround_depth.set(depth);
+        let body = body?;
+        match g.kind {
+            ast::LookaroundKind::PositiveLookahead if body.contains_lookbehind(tb) => {
+                let mut prefix = NodeId::EPS;
+                let mut rest = body;
+                // `(?=^)`: bare lookbehind body has no Concat for the loop below
+                if tb.get_kind(rest) == Kind::Lookbehind
+                    && rest.right(tb) == NodeId::MISSING
+                {
+                    prefix = rest;
+                    rest = NodeId::EPS;
+                }
+                while tb.get_kind(rest) == Kind::Concat
+                    && tb.get_kind(rest.left(tb)) == Kind::Lookbehind
+                    && rest.left(tb).right(tb) == NodeId::MISSING
+                {
+                    prefix = tb.mk_concat(prefix, rest.left(tb));
+                    rest = rest.right(tb);
+                }
+                if prefix == NodeId::EPS || rest.contains_lookbehind(tb) {
+                    return Err(self.error(g.span, ast::ErrorKind::Unsupported("lookbehind in a lookahead must come first")));
+                }
+                let la = tb.mk_lookahead(rest, NodeId::MISSING, 0);
+                Ok(tb.mk_concat(prefix, la))
+            }
+            ast::LookaroundKind::NegativeLookahead if body.contains_lookbehind(tb) => {
+                Err(self.error(g.span, ast::ErrorKind::Unsupported("lookbehind inside a negative lookahead is not supported")))
+            }
+            ast::LookaroundKind::PositiveLookahead => {
+                Ok(tb.mk_lookahead(body, NodeId::MISSING, 0))
+            }
+            ast::LookaroundKind::PositiveLookbehind
+            | ast::LookaroundKind::NegativeLookbehind
+                if body.contains_lookahead(tb) =>
+            {
+                Err(self.error(g.span, ast::ErrorKind::Unsupported("a lookahead inside a lookbehind is not supported")))
+            }
+            ast::LookaroundKind::PositiveLookbehind => {
+                Ok(tb.mk_lookbehind(body, NodeId::MISSING))
+            }
+            ast::LookaroundKind::NegativeLookahead => Ok(tb.mk_neg_lookahead(body, 0)),
+            ast::LookaroundKind::NegativeLookbehind => Ok(tb.mk_neg_lookbehind(body)),
+        }
+    }
+
+    fn group_to_node_id(
+        &mut self,
+        g: &ast::Group,
+        translator: &mut Option<Translator>,
+        tb: &mut TB<'s>,
+    ) -> Result<NodeId> {
+        if let ast::GroupKind::NonCapturing(ref flags) = g.kind {
+            if !flags.items.is_empty() {
+                let mut translator_builder = self.default_translator_builder();
+                if let Some(state) = flags.flag_state(ast::Flag::CaseInsensitive) {
+                    translator_builder.case_insensitive(state);
+                }
+                if let Some(state) = flags.flag_state(ast::Flag::Unicode) {
+                    translator_builder.unicode(state);
+                }
+                let saved_dot_all = self.dot_all.get();
+                let saved_uni = self.uni.get();
+                if let Some(state) = flags.flag_state(ast::Flag::DotMatchesNewLine) {
+                    self.dot_all.set(state);
+                }
+                if let Some(state) = flags.flag_state(ast::Flag::Unicode) {
+                    self.uni.set(if state { Uni::Full } else { Uni::Ascii });
+                }
+                let saved_multiline = self.multiline.get();
+                if let Some(state) = flags.flag_state(ast::Flag::MultiLine) {
+                    self.multiline.set(state);
+                }
+                let mut scoped = Some(translator_builder.build());
+                let result = self.ast_to_node_id(&g.ast, &mut scoped, tb);
+                self.dot_all.set(saved_dot_all);
+                self.uni.set(saved_uni);
+                self.multiline.set(saved_multiline);
+                return result;
+            }
+        }
+        let captures = match g.kind {
+            ast::GroupKind::CaptureName { .. } | ast::GroupKind::CaptureAnonymous(_) => {
+                true
+            }
+            ast::GroupKind::CaptureIndex(_) => self.parser().implicit_captures,
+            _ => false,
+        };
+        if captures && self.parser().lookaround_depth.get() > 0 {
+            return Err(self.error(g.span, ast::ErrorKind::CaptureGroupInLookaround));
+        }
+        let saved_dot_all = self.dot_all.get();
+        let saved_uni = self.uni.get();
+        let saved_multiline = self.multiline.get();
+        let mut scoped = translator.clone();
+        let body = self.ast_to_node_id(&g.ast, &mut scoped, tb);
+        self.dot_all.set(saved_dot_all);
+        self.uni.set(saved_uni);
+        self.multiline.set(saved_multiline);
+        let body = body?;
+        if captures {
+            let index = g.capture_index_or_plain().unwrap();
+            let open = tb.mk_tag(2 * index);
+            let close = tb.mk_tag(2 * index + 1);
+            let wrapped = tb.mk_concat(open, body);
+            Ok(tb.mk_concat(wrapped, close))
+        } else {
+            Ok(body)
+        }
+    }
+
+    fn union_to_node_id(
+        &mut self,
+        a: &ast::Union,
+        translator: &mut Option<Translator>,
+        tb: &mut TB<'s>,
+    ) -> Result<NodeId> {
+        let mut children = vec![];
+        for ast in &a.asts {
+            {
+                let node_id = self.ast_to_node_id(ast, translator, tb)?;
+                children.push(node_id)
+            }
+        }
+        Ok(tb.mk_unions(children.iter().copied()))
+    }
+
+    fn concat_to_node_id(
+        &mut self,
+        c: &ast::Concat,
+        translator: &mut Option<Translator>,
+        tb: &mut TB<'s>,
+    ) -> Result<NodeId> {
+        let mut concat_translator: Option<Translator> = None;
+        let mut children = vec![];
+        let mut prev_boundary_child: Option<usize> = None;
+        let mut i = 0;
+        while i < c.asts.len() {
+            let ast = &c.asts[i];
+            match ast {
+                Ast::Flags(f) => {
+                    if f.flags.flag_state(ast::Flag::SwapGreed).is_some() {
+                        return Err(
+                            self.error(f.span, ast::ErrorKind::Unsupported("the swap-greed flag `(?U)` is not supported"))
+                        );
+                    }
+                    let mut translator_builder = self.default_translator_builder();
+                    if let Some(state) = f.flags.flag_state(ast::Flag::CaseInsensitive) {
+                        translator_builder.case_insensitive(state);
+                    }
+                    if let Some(state) = f.flags.flag_state(ast::Flag::Unicode) {
+                        translator_builder.unicode(state);
+                    }
+                    if let Some(state) = f.flags.flag_state(ast::Flag::DotMatchesNewLine) {
+                        self.dot_all.set(state);
+                    }
+                    if let Some(state) = f.flags.flag_state(ast::Flag::Unicode) {
+                        self.uni.set(if state { Uni::Full } else { Uni::Ascii });
+                    }
+                    if let Some(state) = f.flags.flag_state(ast::Flag::MultiLine) {
+                        self.multiline.set(state);
+                    }
+                    concat_translator = Some(translator_builder.build());
+                    *translator = concat_translator.clone();
+                    i += 1;
+                    continue;
+                }
+                Ast::Assertion(a)
+                    if a.kind == ast::AssertionKind::WordBoundary
+                        || a.kind == ast::AssertionKind::NotWordBoundary =>
+                {
+                    let negated = a.kind == ast::AssertionKind::NotWordBoundary;
+                    if prev_boundary_child.is_none() {
+                        if let Some((k, left)) = Self::non_nullable_suffix(tb, &children) {
+                            if let Some(br) = self.absorb_word_boundary_into_left(
+                                &c.asts, i, left, translator, tb, negated,
+                            )? {
+                                children.truncate(k);
+                                children.push(Self::absorbed_node(tb, left, &br));
+                                i += 1;
+                                continue;
+                            }
+                        }
+                    }
+                    let node = self.rewrite_word_boundary_in_concat(
+                        &c.asts, i, translator, tb, negated,
+                    )?;
+                    match prev_boundary_child {
+                        Some(idx) => children[idx] = tb.mk_inter(children[idx], node.0),
+                        None => {
+                            children.push(node.0);
+                            prev_boundary_child = Some(children.len() - 1);
+                        }
+                    }
+                    i = node.1; // skip consumed lookaheads
+                    continue;
+                }
+                _ => {}
+            }
+            match concat_translator {
+                Some(_) => {
+                    let node_id = self.ast_to_node_id(ast, &mut concat_translator, tb)?;
+                    if node_id != resharp_algebra::NodeId::EPS {
+                        prev_boundary_child = None;
+                        children.push(node_id);
+                    }
+                }
+                None => {
+                    let node_id = self.ast_to_node_id(ast, translator, tb)?;
+                    if node_id != resharp_algebra::NodeId::EPS {
+                        prev_boundary_child = None;
+                        children.push(node_id);
+                    }
+                }
+            }
+            i += 1;
+        }
+        self.specialize_word_boundaries(&mut children, tb)?;
+        Ok(tb.mk_concats(children.iter().cloned()))
+    }
+
+    fn intersection_to_node_id(
+        &mut self,
+        intersection: &ast::Intersection,
+        translator: &mut Option<Translator>,
+        tb: &mut TB<'s>,
+    ) -> Result<NodeId> {
+        let mut children = vec![];
+        for ast in &intersection.asts {
+            {
+                let node_id = self.ast_to_node_id(ast, translator, tb)?;
+                children.push(node_id)
+            }
+        }
+        Ok(tb.mk_inters(children.into_iter()))
+    }
+
+    fn complement_to_node_id(
+        &mut self,
+        complement: &ast::Complement,
+        translator: &mut Option<Translator>,
+        tb: &mut TB<'s>,
+    ) -> Result<NodeId> {
+        if self.ast_has_capture(&complement.ast) {
+            return Err(self.error(complement.span, ast::ErrorKind::CaptureGroupInComplement));
+        }
+        if self.ast_contains_lookaround(&complement.ast) {
+            return Err(
+                self.error(complement.span, ast::ErrorKind::Unsupported("lookaround inside `~(...)` is not supported"))
+            );
+        }
+        let body = self.ast_to_node_id(&complement.ast, translator, tb)?;
+        Ok(tb.mk_compl(body))
+    }
+
+    fn leaf_ast_to_node_id(
+        &mut self,
+        ast: &Ast,
+        translator: &mut Option<Translator>,
+        tb: &mut TB<'s>,
+    ) -> Result<NodeId> {
+        match ast {
             Ast::Empty(_) => Ok(NodeId::EPS),
             Ast::Flags(f) => {
                 if f.flags.flag_state(ast::Flag::SwapGreed).is_some() {
@@ -2318,301 +2673,7 @@ impl<'s> ResharpParser<'s> {
                     Err(self.error(c.span, ast::ErrorKind::Unsupported("`&&`, `--`, `~~` in a character class are not supported; use `&`, `|`, `~(...)`")))
                 }
             },
-            Ast::Repetition(r) => {
-                let rep_span = r.span;
-                if Self::rep_hi(&r.op.kind) >= 2 && self.ast_has_capture(&r.ast) {
-                    return Err(self.error(rep_span, ast::ErrorKind::CaptureGroupInRepetition));
-                }
-                let body = self.ast_to_node_id(&r.ast, translator, tb);
-                match body {
-                    Ok(body) => match &r.op.kind {
-                        ast::RepetitionKind::ZeroOrOne => {
-                            if opt_wrapper_loses_tag_conditionality(tb, body) {
-                                return Err(
-                                    self.error(rep_span, ast::ErrorKind::Unsupported("`?` on a capture group that can match empty is not supported"))
-                                );
-                            }
-                            Ok(tb.mk_opt(body))
-                        }
-                        ast::RepetitionKind::ZeroOrMore => Ok(tb.mk_star(body)),
-                        ast::RepetitionKind::OneOrMore => Ok(tb.mk_plus(body)),
-                        ast::RepetitionKind::Range(r) => match r {
-                            ast::RepetitionRange::Exactly(n) => {
-                                if *n == 0 && body.contains_tags(tb) {
-                                    return Err(self
-                                        .error(rep_span, ast::ErrorKind::Unsupported("capture group repeated zero times never participates")));
-                                }
-                                Ok(tb.mk_repeat(body, *n, *n))
-                            }
-                            ast::RepetitionRange::AtLeast(n) => {
-                                if body.is_lookahead(tb) && body.right(tb) == NodeId::MISSING {
-                                    Ok(if *n == 0 { tb.mk_opt(body) } else { body })
-                                } else {
-                                    let rep = tb.mk_repeat(body, *n, *n);
-                                    let st = tb.mk_star(body);
-                                    Ok(tb.mk_concat(rep, st))
-                                }
-                            }
-
-                            ast::RepetitionRange::Bounded(n, m) => {
-                                if *m == 0 && body.contains_tags(tb) {
-                                    return Err(self
-                                        .error(rep_span, ast::ErrorKind::Unsupported("capture group repeated zero times never participates")));
-                                }
-                                if *n == 0
-                                    && *m > 0
-                                    && opt_wrapper_loses_tag_conditionality(tb, body)
-                                {
-                                    return Err(self
-                                        .error(rep_span, ast::ErrorKind::Unsupported("`?` on a capture group that can match empty is not supported")));
-                                }
-                                let variance = m.saturating_sub(*n);
-                                let has_fused_tail = (body.is_lookahead(tb)
-                                    && body.right(tb) != NodeId::MISSING)
-                                    || (body.is_lookbehind(tb)
-                                        && body.right(tb) != NodeId::MISSING);
-                                if (variance >= 2
-                                    && (body.is_lookahead(tb) || body.is_lookbehind(tb)))
-                                    || (variance >= 1 && has_fused_tail)
-                                {
-                                    return Err(self
-                                        .error(rep_span, ast::ErrorKind::Unsupported("a variable-count repeat of a lookaround is not supported")));
-                                }
-                                Ok(tb.mk_repeat(body, *n, *m))
-                            }
-                        },
-                    },
-                    Err(_) => body,
-                }
-            }
-            Ast::Lookaround(g) => {
-                let depth = self.parser().lookaround_depth.get();
-                self.parser().lookaround_depth.set(depth + 1);
-                let body = self.ast_to_node_id(&g.ast, translator, tb);
-                self.parser().lookaround_depth.set(depth);
-                let body = body?;
-                match g.kind {
-                    ast::LookaroundKind::PositiveLookahead if body.contains_lookbehind(tb) => {
-                        let mut prefix = NodeId::EPS;
-                        let mut rest = body;
-                        // `(?=^)`: bare lookbehind body has no Concat for the loop below
-                        if tb.get_kind(rest) == Kind::Lookbehind
-                            && rest.right(tb) == NodeId::MISSING
-                        {
-                            prefix = rest;
-                            rest = NodeId::EPS;
-                        }
-                        while tb.get_kind(rest) == Kind::Concat
-                            && tb.get_kind(rest.left(tb)) == Kind::Lookbehind
-                            && rest.left(tb).right(tb) == NodeId::MISSING
-                        {
-                            prefix = tb.mk_concat(prefix, rest.left(tb));
-                            rest = rest.right(tb);
-                        }
-                        if prefix == NodeId::EPS || rest.contains_lookbehind(tb) {
-                            return Err(self.error(g.span, ast::ErrorKind::Unsupported("lookbehind in a lookahead must come first")));
-                        }
-                        let la = tb.mk_lookahead(rest, NodeId::MISSING, 0);
-                        Ok(tb.mk_concat(prefix, la))
-                    }
-                    ast::LookaroundKind::NegativeLookahead if body.contains_lookbehind(tb) => {
-                        Err(self.error(g.span, ast::ErrorKind::Unsupported("lookbehind inside a negative lookahead is not supported")))
-                    }
-                    ast::LookaroundKind::PositiveLookahead => {
-                        Ok(tb.mk_lookahead(body, NodeId::MISSING, 0))
-                    }
-                    ast::LookaroundKind::PositiveLookbehind
-                    | ast::LookaroundKind::NegativeLookbehind
-                        if body.contains_lookahead(tb) =>
-                    {
-                        Err(self.error(g.span, ast::ErrorKind::Unsupported("a lookahead inside a lookbehind is not supported")))
-                    }
-                    ast::LookaroundKind::PositiveLookbehind => {
-                        Ok(tb.mk_lookbehind(body, NodeId::MISSING))
-                    }
-                    ast::LookaroundKind::NegativeLookahead => Ok(tb.mk_neg_lookahead(body, 0)),
-                    ast::LookaroundKind::NegativeLookbehind => Ok(tb.mk_neg_lookbehind(body)),
-                }
-            }
-            Ast::Group(g) => {
-                if let ast::GroupKind::NonCapturing(ref flags) = g.kind {
-                    if !flags.items.is_empty() {
-                        let mut translator_builder = self.default_translator_builder();
-                        if let Some(state) = flags.flag_state(ast::Flag::CaseInsensitive) {
-                            translator_builder.case_insensitive(state);
-                        }
-                        if let Some(state) = flags.flag_state(ast::Flag::Unicode) {
-                            translator_builder.unicode(state);
-                        }
-                        let saved_dot_all = self.dot_all.get();
-                        let saved_uni = self.uni.get();
-                        if let Some(state) = flags.flag_state(ast::Flag::DotMatchesNewLine) {
-                            self.dot_all.set(state);
-                        }
-                        if let Some(state) = flags.flag_state(ast::Flag::Unicode) {
-                            self.uni.set(if state { Uni::Full } else { Uni::Ascii });
-                        }
-                        let saved_multiline = self.multiline.get();
-                        if let Some(state) = flags.flag_state(ast::Flag::MultiLine) {
-                            self.multiline.set(state);
-                        }
-                        let mut scoped = Some(translator_builder.build());
-                        let result = self.ast_to_node_id(&g.ast, &mut scoped, tb);
-                        self.dot_all.set(saved_dot_all);
-                        self.uni.set(saved_uni);
-                        self.multiline.set(saved_multiline);
-                        return result;
-                    }
-                }
-                let captures = match g.kind {
-                    ast::GroupKind::CaptureName { .. } | ast::GroupKind::CaptureAnonymous(_) => {
-                        true
-                    }
-                    ast::GroupKind::CaptureIndex(_) => self.parser().implicit_captures,
-                    _ => false,
-                };
-                if captures && self.parser().lookaround_depth.get() > 0 {
-                    return Err(self.error(g.span, ast::ErrorKind::CaptureGroupInLookaround));
-                }
-                let saved_dot_all = self.dot_all.get();
-                let saved_uni = self.uni.get();
-                let saved_multiline = self.multiline.get();
-                let mut scoped = translator.clone();
-                let body = self.ast_to_node_id(&g.ast, &mut scoped, tb);
-                self.dot_all.set(saved_dot_all);
-                self.uni.set(saved_uni);
-                self.multiline.set(saved_multiline);
-                let body = body?;
-                if captures {
-                    let index = g.capture_index_or_plain().unwrap();
-                    let open = tb.mk_tag(2 * index);
-                    let close = tb.mk_tag(2 * index + 1);
-                    let wrapped = tb.mk_concat(open, body);
-                    Ok(tb.mk_concat(wrapped, close))
-                } else {
-                    Ok(body)
-                }
-            }
-            Ast::Union(a) => {
-                let mut children = vec![];
-                for ast in &a.asts {
-                    {
-                        let node_id = self.ast_to_node_id(ast, translator, tb)?;
-                        children.push(node_id)
-                    }
-                }
-                Ok(tb.mk_unions(children.iter().copied()))
-            }
-            Ast::Concat(c) => {
-                let mut concat_translator: Option<Translator> = None;
-                let mut children = vec![];
-                let mut prev_boundary_child: Option<usize> = None;
-                let mut i = 0;
-                while i < c.asts.len() {
-                    let ast = &c.asts[i];
-                    match ast {
-                        Ast::Flags(f) => {
-                            if f.flags.flag_state(ast::Flag::SwapGreed).is_some() {
-                                return Err(
-                                    self.error(f.span, ast::ErrorKind::Unsupported("the swap-greed flag `(?U)` is not supported"))
-                                );
-                            }
-                            let mut translator_builder = self.default_translator_builder();
-                            if let Some(state) = f.flags.flag_state(ast::Flag::CaseInsensitive) {
-                                translator_builder.case_insensitive(state);
-                            }
-                            if let Some(state) = f.flags.flag_state(ast::Flag::Unicode) {
-                                translator_builder.unicode(state);
-                            }
-                            if let Some(state) = f.flags.flag_state(ast::Flag::DotMatchesNewLine) {
-                                self.dot_all.set(state);
-                            }
-                            if let Some(state) = f.flags.flag_state(ast::Flag::Unicode) {
-                                self.uni.set(if state { Uni::Full } else { Uni::Ascii });
-                            }
-                            if let Some(state) = f.flags.flag_state(ast::Flag::MultiLine) {
-                                self.multiline.set(state);
-                            }
-                            concat_translator = Some(translator_builder.build());
-                            *translator = concat_translator.clone();
-                            i += 1;
-                            continue;
-                        }
-                        Ast::Assertion(a)
-                            if a.kind == ast::AssertionKind::WordBoundary
-                                || a.kind == ast::AssertionKind::NotWordBoundary =>
-                        {
-                            let negated = a.kind == ast::AssertionKind::NotWordBoundary;
-                            if prev_boundary_child.is_none() {
-                                if let Some((k, left)) = Self::non_nullable_suffix(tb, &children) {
-                                    if let Some(br) = self.absorb_word_boundary_into_left(
-                                        &c.asts, i, left, translator, tb, negated,
-                                    )? {
-                                        children.truncate(k);
-                                        children.push(Self::absorbed_node(tb, left, &br));
-                                        i += 1;
-                                        continue;
-                                    }
-                                }
-                            }
-                            let node = self.rewrite_word_boundary_in_concat(
-                                &c.asts, i, translator, tb, negated,
-                            )?;
-                            match prev_boundary_child {
-                                Some(idx) => children[idx] = tb.mk_inter(children[idx], node.0),
-                                None => {
-                                    children.push(node.0);
-                                    prev_boundary_child = Some(children.len() - 1);
-                                }
-                            }
-                            i = node.1; // skip consumed lookaheads
-                            continue;
-                        }
-                        _ => {}
-                    }
-                    match concat_translator {
-                        Some(_) => {
-                            let node_id = self.ast_to_node_id(ast, &mut concat_translator, tb)?;
-                            if node_id != resharp_algebra::NodeId::EPS {
-                                prev_boundary_child = None;
-                                children.push(node_id);
-                            }
-                        }
-                        None => {
-                            let node_id = self.ast_to_node_id(ast, translator, tb)?;
-                            if node_id != resharp_algebra::NodeId::EPS {
-                                prev_boundary_child = None;
-                                children.push(node_id);
-                            }
-                        }
-                    }
-                    i += 1;
-                }
-                self.specialize_word_boundaries(&mut children, tb)?;
-                Ok(tb.mk_concats(children.iter().cloned()))
-            }
-            Ast::Intersection(intersection) => {
-                let mut children = vec![];
-                for ast in &intersection.asts {
-                    {
-                        let node_id = self.ast_to_node_id(ast, translator, tb)?;
-                        children.push(node_id)
-                    }
-                }
-                Ok(tb.mk_inters(children.into_iter()))
-            }
-            Ast::Complement(complement) => {
-                if self.ast_has_capture(&complement.ast) {
-                    return Err(self.error(complement.span, ast::ErrorKind::CaptureGroupInComplement));
-                }
-                if self.ast_contains_lookaround(&complement.ast) {
-                    return Err(
-                        self.error(complement.span, ast::ErrorKind::Unsupported("lookaround inside `~(...)` is not supported"))
-                    );
-                }
-                let body = self.ast_to_node_id(&complement.ast, translator, tb)?;
-                Ok(tb.mk_compl(body))
-            }
+            _ => unreachable!("non-leaf AST reached leaf_ast_to_node_id"),
         }
     }
 

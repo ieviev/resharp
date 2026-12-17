@@ -73,6 +73,7 @@ let defaults = RegexOptions {
     ignore_whitespace: false,            // verbose mode
     hardening: HardeningMode::Auto,      // Off | Auto | Always (Always: forces O(n), slower on average)
     unbounded_size: false,               // lift size caps
+    max_depth: 1000,                     // max group nesting depth
     regexset_enforce_disjoint: false,    // RegexSet: lookbehind members must be disjoint
     force_convergence: false,            // always select the convergence prefix when applicable
     disable_prefixes: false,             // turn off all prefix acceleration

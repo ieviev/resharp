@@ -37,11 +37,14 @@ let opts = RegexOptions {
     implicit_captures: false,        // make every bare (...) capture
     hardening: HardeningMode::Auto,  // Off | Auto | Always (Always: forces O(n), slower on average)
     unbounded_size: false,           // disable parser/algebra size caps
+    max_depth: 1000,                 // max group nesting depth
     ..Default::default()
 };
 ```
 
 Setters chain: `RegexOptions::default().unicode(UnicodeMode::Ascii).case_insensitive(true)`.
+
+Groups nested deeper than `max_depth` (default 1000) fail to compile, even with `unbounded_size`. Raising `max_depth` requires a thread stack large enough for the deeper recursion, or the process can overflow it.
 
 Inline flags (`(?i)`, `(?s)`, `(?-u)`, ...) override the global setting and can be scoped: `(?s:a.b)c.d`.
 

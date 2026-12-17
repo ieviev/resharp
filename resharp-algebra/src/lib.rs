@@ -3140,41 +3140,60 @@ impl RegexBuilder {
         if node_id.is_concat(self) && self.is_begin_only_shape(node_id.left(self)) {
             return self.strip_lb(node_id.right(self));
         }
-        let result = self.strip_lb_inner(true, node_id)?;
+        let result = self.strip_lb_inner(true, node_id, &mut FxHashMap::default())?;
         if self.contains_lookbehind(result) {
             return Err(ResharpError::UnsupportedPattern);
         }
         Ok(result)
     }
 
-    fn strip_lb_inner(&mut self, allowed: bool, node_id: NodeId) -> Result<NodeId, ResharpError> {
+    fn strip_lb_inner(
+        &mut self,
+        allowed: bool,
+        node_id: NodeId,
+        memo: &mut FxHashMap<NodeId, NodeId>,
+    ) -> Result<NodeId, ResharpError> {
         if !self.contains_lookbehind(node_id) {
             return Ok(node_id);
         }
         if !allowed {
             return Result::Err(ResharpError::UnsupportedPattern);
         }
+        if let Some(&r) = memo.get(&node_id) {
+            return Ok(r);
+        }
+        let r = self.strip_lb_node(allowed, node_id, memo)?;
+        memo.insert(node_id, r);
+        Ok(r)
+    }
+
+    fn strip_lb_node(
+        &mut self,
+        allowed: bool,
+        node_id: NodeId,
+        memo: &mut FxHashMap<NodeId, NodeId>,
+    ) -> Result<NodeId, ResharpError> {
         if node_id.is_inter(self) {
-            let left = self.strip_lb_inner(allowed, node_id.left(self))?;
-            let right = self.strip_lb_inner(allowed, node_id.right(self))?;
+            let left = self.strip_lb_inner(allowed, node_id.left(self), memo)?;
+            let right = self.strip_lb_inner(allowed, node_id.right(self), memo)?;
             return Ok(self.mk_inter(left, right));
         }
         if node_id.is_union(self) {
-            let left = self.strip_lb_inner(allowed, node_id.left(self))?;
-            let right = self.strip_lb_inner(allowed, node_id.right(self))?;
+            let left = self.strip_lb_inner(allowed, node_id.left(self), memo)?;
+            let right = self.strip_lb_inner(allowed, node_id.right(self), memo)?;
             return Ok(self.mk_union(left, right));
         }
         match self.get_kind(node_id) {
             Kind::Compl => Result::Err(ResharpError::UnsupportedPattern),
             Kind::Concat => {
-                let left = self.strip_lb_inner(allowed, node_id.left(self))?;
-                let right = self.strip_lb_inner(allowed, node_id.right(self))?;
+                let left = self.strip_lb_inner(allowed, node_id.left(self), memo)?;
+                let right = self.strip_lb_inner(allowed, node_id.right(self), memo)?;
                 Ok(self.mk_concat(left, right))
             }
             Kind::Lookbehind => {
                 let prev = self.get_lookbehind_prev(node_id);
                 if prev != NodeId::MISSING {
-                    self.strip_lb_inner(allowed, prev)
+                    self.strip_lb_inner(allowed, prev, memo)
                 } else {
                     Ok(NodeId::EPS)
                 }
@@ -3193,7 +3212,7 @@ impl RegexBuilder {
                 if prev == NodeId::MISSING {
                     return Ok(node_id);
                 }
-                let rest = self.strip_lb_inner(allowed, rest)?;
+                let rest = self.strip_lb_inner(allowed, rest, memo)?;
                 let la_body = self.get_lookahead_inner(node_id);
                 let bare_la = self.mk_lookahead(la_body, NodeId::MISSING, 0);
                 let new_tail = self.mk_concat(prev, rest);
@@ -4604,7 +4623,21 @@ impl RegexBuilder {
         Some(self.mk_pred(psi))
     }
 
-    fn chain_inter_by_derivative(&mut self, chain: NodeId, x: NodeId) -> Option<NodeId> {
+    fn chain_inter_by_derivative(&mut self, mut chain: NodeId, mut x: NodeId) -> Option<NodeId> {
+        let mut heads = Vec::new();
+        while let Some((head_node, tail, t)) = self.peel_chain_head(chain, x) {
+            heads.push(head_node);
+            chain = tail;
+            x = t;
+        }
+        if heads.is_empty() {
+            return None;
+        }
+        heads.push(self.mk_inter(chain, x));
+        Some(self.mk_concats(heads.into_iter()))
+    }
+
+    fn peel_chain_head(&mut self, chain: NodeId, x: NodeId) -> Option<(NodeId, NodeId, NodeId)> {
         if !chain.is_concat(self) || !chain.left(self).is_pred(self) || !self.pure_for_derivative(x)
         {
             return None;
@@ -4622,9 +4655,7 @@ impl RegexBuilder {
         let &[(t, part)] = hits.as_slice() else {
             return None;
         };
-        let head_node = self.mk_pred(part);
-        let rest = self.mk_inter(tail, t);
-        Some(self.mk_concat(head_node, rest))
+        Some((self.mk_pred(part), tail, t))
     }
 
     fn attempt_rw_inter_2_inner(&mut self, left: NodeId, right: NodeId) -> Option<NodeId> {

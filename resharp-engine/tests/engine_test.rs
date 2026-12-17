@@ -171,6 +171,20 @@ fn bounded_union_before_mandatory_trailing_class_not_quadratic() {
 }
 
 #[test]
+fn anchored_bounded_repeat_lookahead_no_compile_blowup() {
+    let pat = r"\A([0-9a-z]|\x2D(?=[0-9a-z])){0,22}x\z";
+    let t = std::time::Instant::now();
+    let re = Regex::new(pat).expect("compile");
+    assert!(
+        t.elapsed() < std::time::Duration::from_secs(2),
+        "compile of anchored bounded-repeat-with-lookahead took {:?}, expected sub-second",
+        t.elapsed()
+    );
+    assert_eq!(re.find_all(b"ab-cx").unwrap().len(), 1);
+    assert!(re.find_all(b"ab--x").unwrap().is_empty());
+}
+
+#[test]
 fn bounded_repeat_lookahead_no_compile_blowup() {
     let pat = r"(?:#)([A-Za-z0-9_](?:(?:[A-Za-z0-9_]|(?:\.(?!\.))){0,28}(?:[A-Za-z0-9_]))?)";
     let t = std::time::Instant::now();
@@ -1871,6 +1885,35 @@ fn rev_bot_constant_time() {
 
 #[test]
 #[cfg_attr(target_family = "wasm", ignore)]
+fn max_depth_option_sets_nesting_limit() {
+    let handle = std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(|| {
+            let deep = format!("{}a{}", "(".repeat(1001), ")".repeat(1001));
+            let raised = RegexOptions::default().max_depth(1500);
+            assert!(
+                Regex::with_options(&deep, raised).is_ok(),
+                "max_depth(1500) should allow depth 1001"
+            );
+
+            let at_cap = format!("{}a{}", "(".repeat(500), ")".repeat(500));
+            let lowered = RegexOptions::default().max_depth(500);
+            assert!(
+                Regex::with_options(&at_cap, lowered.clone()).is_ok(),
+                "max_depth(500) should allow depth 500"
+            );
+            let over = format!("{}a{}", "(".repeat(501), ")".repeat(501));
+            assert!(
+                Regex::with_options(&over, lowered).is_err(),
+                "max_depth(500) should reject depth 501"
+            );
+        })
+        .unwrap();
+    handle.join().unwrap();
+}
+
+#[test]
+#[cfg_attr(target_family = "wasm", ignore)]
 fn max_depth_rejects_deep_nesting() {
     let handle = std::thread::Builder::new()
         .stack_size(64 * 1024 * 1024)
@@ -1892,8 +1935,8 @@ fn max_depth_rejects_deep_nesting() {
 
             let opts = RegexOptions::default().unbounded_size(true);
             assert!(
-                Regex::with_options(&too_deep, opts).is_ok(),
-                "unbounded_size should disable the depth limit"
+                Regex::with_options(&too_deep, opts).is_err(),
+                "unbounded_size should keep the depth limit"
             );
         })
         .unwrap();

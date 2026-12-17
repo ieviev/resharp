@@ -282,6 +282,8 @@ pub struct RegexOptions {
     pub hardening: HardeningMode,
     /// remove the default pattern size limit for very large regexes (default: false).
     pub unbounded_size: bool,
+    /// max group nesting depth (default: 1000).
+    pub max_depth: usize,
     /// `RegexSet` only: accept lookbehind members disjoint from all others (default: false).
     pub regexset_enforce_disjoint: bool,
     #[doc(hidden)]
@@ -309,6 +311,7 @@ impl Default for RegexOptions {
             implicit_captures: false,
             hardening: HardeningMode::Auto,
             unbounded_size: false,
+            max_depth: resharp_parser::DEFAULT_MAX_DEPTH,
             regexset_enforce_disjoint: false,
             force_convergence: false,
             disable_prefixes: false,
@@ -369,6 +372,11 @@ impl RegexOptions {
     /// several smaller regexes is almost always the better fix than raising the limit.
     pub fn unbounded_size(mut self, yes: bool) -> Self {
         self.unbounded_size = yes;
+        self
+    }
+    /// max group nesting depth (default: 1000). raise only with a larger thread stack.
+    pub fn max_depth(mut self, n: usize) -> Self {
+        self.max_depth = n;
         self
     }
     /// `RegexSet` only: accept lookbehind members whose body is disjoint from every other member.
@@ -1428,11 +1436,7 @@ fn pattern_flags(opts: &RegexOptions) -> resharp_parser::PatternFlags {
         } else {
             resharp_parser::DEFAULT_MAX_REPEAT
         },
-        max_depth: if opts.unbounded_size {
-            usize::MAX
-        } else {
-            resharp_parser::DEFAULT_MAX_DEPTH
-        },
+        max_depth: opts.max_depth,
     }
 }
 
