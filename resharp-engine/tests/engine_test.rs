@@ -13950,3 +13950,18 @@ fn wildcard_intersection_counted_body_non_utf8_input() {
     let re = Regex::new("\\w&.+").unwrap();
     re.find_all(b"4\0\0\xcdK").unwrap();
 }
+
+#[test]
+fn dot_star_nonboundary_non_utf8_input_first_match() {
+    let re = Regex::new(".*1\\B\u{14}*").unwrap();
+    let hay: &[u8] = &[
+        49, 49, 93, 18, 0, 95, 35, 18, 0, 82, 82, 82, 82, 42, 49, 92, 66, 20, 82, 82, 82, 189, 96,
+    ];
+    let got: Vec<(usize, usize)> = re
+        .find_all(hay)
+        .unwrap()
+        .into_iter()
+        .map(|m| (m.start, m.end))
+        .collect();
+    assert_eq!(got, vec![(0, 1)]);
+}

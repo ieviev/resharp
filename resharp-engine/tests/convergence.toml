@@ -1,5 +1,5 @@
 description = '''
-convergence-prefix regression cases. all run in UnicodeMode::Javascript.
+convergence-prefix regression cases. javascript = true cases run in UnicodeMode::Javascript, the rest in the default mode.
 prefix_kind / not_prefix_kind guard whether the convergence optimization is
 selected; matches guard the actual behaviour.
 '''
@@ -292,3 +292,10 @@ name = "word_run_nn_nonboundary_rev_start_without_fwd_end"
 pattern = '\w+nn\B'
 input = "nnn,,bnn_"
 matches = [[5, 8]]
+
+[[test]]
+name = "dot_star_literal_then_lookahead_rejects_non_boundary_start"
+pattern = '.*1(?=\w)a*'
+input = "11 "
+matches = [[0, 1]]
+prefix_kind = "Convergence"

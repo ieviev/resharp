@@ -195,18 +195,14 @@ fn skip_rev(
                         #[cfg(feature = "debug")]
                         eprintln!("[skip_rev Inner] branch B skip_pos={skip_pos} conv_start_matches={matches}");
                         if matches {
-                            let entry = (skip_pos + 1 + window)
-                                .min(orig_pos)
-                                .max(skip_pos + 1)
-                                .min(orig_pos);
                             #[cfg(feature = "debug")]
-                            eprintln!("[skip_rev Inner] branch B entry={entry} skip_pos={skip_pos} window={window} orig_pos={orig_pos}");
+                            eprintln!("[skip_rev Inner] branch B skip_pos={skip_pos} window={window} orig_pos={orig_pos}");
                             *prev_entry = skip_pos;
-                            if entry > skip_pos + 1 {
-                                *pending_entry = entry;
+                            if window > 0 && orig_pos > skip_pos + 1 {
+                                *pending_entry = skip_pos + 1;
                                 return Ok(SkipStep::Fall);
                             }
-                            *pos = entry;
+                            *pos = skip_pos + 1;
                             *curr = resume;
                             return Ok(if skip_pos == 0 {
                                 SkipStep::Continue
