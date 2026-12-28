@@ -758,6 +758,9 @@ fn auto_harden(b: &mut RegexBuilder, start: NodeId, has_anchors: bool) -> Harden
     }
     let mut no_fwd_prefix = false;
     let opener_wide = opener_full || b.solver().byte_count(opener) >= LARGE_COVER;
+    let opener_matches = graph.edges[0]
+        .iter()
+        .any(|e| graph.nodes[e.dst].nullability(b) == Nullability::ALWAYS);
     for (sid, scc) in sccs.iter().enumerate() {
         let non_trivial = scc.len() > 1 || graph.edges[scc[0]].iter().any(|e| e.dst == scc[0]);
         if !non_trivial {
@@ -819,7 +822,7 @@ fn auto_harden(b: &mut RegexBuilder, start: NodeId, has_anchors: bool) -> Harden
         }
         let start_branches = graph.edges[0].len() >= 2;
         let scc_branches = scc.iter().any(|&n| graph.edges[n].len() >= 3);
-        if !start_branches && total_wide_self_loops <= 1 {
+        if !start_branches && total_wide_self_loops <= 1 && !opener_matches {
             continue;
         }
         let start_escapes_scc = if has_anchors {
@@ -829,16 +832,19 @@ fn auto_harden(b: &mut RegexBuilder, start: NodeId, has_anchors: bool) -> Harden
                 .count();
             graph.edges[0].len() > start_into_scc
         } else {
-            let cover = graph.edges[0]
+            graph.edges[0]
                 .iter()
-                .filter(|e| node_scc[e.dst] == sid || reaches_any(&graph, e.dst, &node_scc, sid))
-                .fold(TSetId::EMPTY, |acc, e| b.solver().or_id(acc, e.set));
-            !b.solver().is_full_id(cover)
+                .any(|e| node_scc[e.dst] != sid && !reaches_any(&graph, e.dst, &node_scc, sid))
         };
         if start_escapes_scc && !start_in_cycle {
             continue;
         }
-        if min_len <= SHORT_PREFIX && sticky && opener_wide && (start_branches || scc_branches) {
+        let scc_accepts = scc
+            .iter()
+            .any(|&n| graph.nodes[n].nullability(b) != Nullability::NEVER);
+        let wide_sticky = sticky && opener_wide && (start_branches || scc_branches);
+        let overruns_match = opener_matches && !scc_accepts;
+        if min_len <= SHORT_PREFIX && (wide_sticky || overruns_match) {
             return Hardening {
                 full: true,
                 no_fwd_prefix: true,

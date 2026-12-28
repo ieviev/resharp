@@ -39,3 +39,31 @@ pattern = '</?([a-z]\w*)\b[^>]*>'
 unit = '<a'
 kind = "fwd"
 note = '''\b-fused interior [^>]* swallows the < prefix before the mandatory >, so AnchoredFwd verify re-scans to EOF per hit; loop_body_class catches it.'''
+
+[[test]]
+name = "brace_one_byte_opener_negated_loop"
+pattern = '\{[^}]*\}|\{'
+unit = '{a '
+kind = "dfa"
+note = '''1-byte opener, [^}]* loop.'''
+
+[[test]]
+name = "link_one_byte_opener_negated_loop"
+pattern = '\[[^\]]*\]\([^)]*\)|\['
+unit = '[a '
+kind = "dfa"
+note = '''1-byte opener, two-class tail.'''
+
+[[test]]
+name = "angle_one_byte_opener_negated_loop"
+pattern = '<[^>]*>|<'
+unit = '<a '
+kind = "dfa"
+note = '''1-byte opener, [^>]* loop.'''
+
+[[test]]
+name = "brace_one_byte_opener_line_loop"
+pattern = '\{[^}\n]*\}|\{'
+unit = '{a '
+kind = "dfa"
+note = '''[^}\n]* loop, no \n in unit.'''

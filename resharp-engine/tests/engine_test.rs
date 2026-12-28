@@ -2466,13 +2466,34 @@ mod hardening_mode {
 
 mod quadratic {
     use super::common::schemas::{QuadKind, QuadraticFile};
-    use resharp::{Regex, RegexOptions};
+    use resharp::{Regex, RegexOptions, UnicodeMode};
     use std::path::Path;
 
     fn find_all_ns(re: &Regex, hay: &[u8]) -> u128 {
         let t = std::time::Instant::now();
         let _ = re.find_all(hay).unwrap();
         t.elapsed().as_nanos().max(1)
+    }
+
+    fn assert_dfa_linear(name: &str, pattern: &str, unit: &str, mode: UnicodeMode) {
+        let label = format!("{name} ({mode:?})");
+        let re = Regex::with_options(pattern, RegexOptions::default().unicode(mode))
+            .unwrap_or_else(|e| panic!("{label}: compile failed: {e:?}"));
+        assert!(
+            re.is_hardened(),
+            "{label}: pattern {pattern:?} is O(n^2) in the generic Dfa path; auto_harden must \
+             classify it as hardened"
+        );
+        let build = |len: usize| unit.bytes().cycle().take(len).collect::<Vec<u8>>();
+        find_all_ns(&re, &build(20_000));
+        let baseline = find_all_ns(&re, &build(80_000));
+        let scaled = find_all_ns(&re, &build(640_000));
+        let ratio = scaled as f64 / baseline as f64;
+        assert!(
+            ratio < 24.0,
+            "{label}: 8x input grew time {ratio:.1}x (>= 24x => quadratic); hardening must \
+             keep this dfa-quadratic pattern linear: {baseline}ns -> {scaled}ns"
+        );
     }
 
     #[test]
@@ -2517,34 +2538,9 @@ mod quadratic {
                     );
                 }
                 QuadKind::Dfa => {
-                    let re = Regex::new(&tc.pattern)
-                        .unwrap_or_else(|e| panic!("{}: compile failed: {e:?}", tc.name));
-                    assert!(
-                        re.is_hardened(),
-                        "{}: pattern {:?} is O(n^2) in the generic Dfa path; auto_harden must \
-                         classify it as hardened in default mode",
-                        tc.name,
-                        tc.pattern
-                    );
-                    let build = |reps: usize| {
-                        tc.unit
-                            .as_bytes()
-                            .iter()
-                            .cloned()
-                            .cycle()
-                            .take(reps)
-                            .collect::<Vec<u8>>()
-                    };
-                    find_all_ns(&re, &build(20_000));
-                    let baseline = find_all_ns(&re, &build(80_000));
-                    let scaled = find_all_ns(&re, &build(640_000));
-                    let ratio = scaled as f64 / baseline as f64;
-                    assert!(
-                        ratio < 24.0,
-                        "{}: 8x input grew time {ratio:.1}x (>= 24x => quadratic); hardening must \
-                         keep this dfa-quadratic pattern linear: {baseline}ns -> {scaled}ns",
-                        tc.name
-                    );
+                    for mode in [UnicodeMode::Default, UnicodeMode::Ascii] {
+                        assert_dfa_linear(&tc.name, &tc.pattern, &tc.unit, mode);
+                    }
                 }
             }
         }
