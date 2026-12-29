@@ -11,6 +11,7 @@ keywords = ["regex", "automata", "intersection", "complement"]
 categories = ["text-processing"]
 documentation = "https://docs.rs/resharp"
 readme = "../README.md"
+exclude = ["tests/"]
 
 [lib]
 doctest = false
@@ -41,7 +42,7 @@ pcre2-bench = ["dep:pcre2"]
 
 [dependencies]
 resharp-algebra.workspace = true
-resharp-parser = { path = "../resharp-parser", version = "0.8.2", default-features = false }
+resharp-parser = { path = "../resharp-parser", version = "0.8.3", default-features = false }
 rustc-hash = "2"
 serde = { version = "1", features = ["derive"], optional = true }
 bincode = { version = "1", optional = true }
