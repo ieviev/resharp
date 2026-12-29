@@ -139,8 +139,10 @@ pub enum Error {
     PatternTooLarge,
     /// serialization or deserialization failure.
     Serialize(String),
-    /// capture tracking needed more tags, guards, states or runs than the engine supports.
+    /// captures are too complex to track.
     CaptureTooComplex(&'static str),
+    /// hit an internal limit.
+    LimitReached(&'static str),
     /// the pattern is unsupported with multiline `^`/`$` but compiles with `multiline(false)`.
     UnsupportedInMultiline,
     /// internal invariant violated; indicates a bug in the engine.
@@ -164,12 +166,13 @@ impl std::fmt::Display for Error {
                 f,
                 "pattern exceeds {max} nodes; raise RegexOptions::max_node_capacity"
             ),
-            Error::PatternTooLarge => write!(f, "pattern too large: the parsed pattern has too many nodes"),
+            Error::PatternTooLarge => write!(f, "pattern too large: the parsed pattern has too many nodes; RegexOptions::unbounded_size lifts this limit"),
             Error::Serialize(ref s) => write!(f, "serialization error: {}", s),
             Error::CaptureTooComplex(what) => write!(
                 f,
                 "captures too complex: {what}; simplify the pattern or remove some groups"
             ),
+            Error::LimitReached(what) => write!(f, "limit reached: {what}"),
             Error::UnsupportedInMultiline => write!(
                 f,
                 "`^`/`$` are not supported in this position in multiline mode; use RegexOptions::multiline(false) or `(?-m)`"
@@ -192,6 +195,7 @@ impl std::error::Error for Error {
             Error::PatternTooLarge => None,
             Error::Serialize(_) => None,
             Error::CaptureTooComplex(_) => None,
+            Error::LimitReached(_) => None,
             Error::UnsupportedInMultiline => None,
             Error::InternalError(_) => None,
             #[cfg(feature = "regex_set")]
@@ -499,8 +503,6 @@ pub(crate) struct RegexInner {
     pub(crate) rev: Option<ldfa::LDFA>,
     pub(crate) rev_ts: Option<ldfa::LDFA>,
     pub(crate) is_match_dfa: ismatch::IsMatchDfa,
-    pub(crate) ism_elim: Option<Option<NodeId>>,
-    pub(crate) ism_elim_fwd: Option<ldfa::LDFA>,
     pub(crate) max_cap: usize,
     #[cfg(feature = "convergence_prefix")]
     pub(crate) conv_b: Option<ldfa::LDFA>,
@@ -583,7 +585,6 @@ pub struct Regex {
     /// rev = _*, skip rev pass entirely
     pub(crate) initial_nullability: Nullability,
     #[allow(dead_code)]
-    pub(crate) fwd_end_nullable: bool,
     pub(crate) rev_end_nullable: bool,
     pub(crate) hardened: bool,
     #[allow(dead_code)]
@@ -597,8 +598,6 @@ pub struct Regex {
     pub(crate) is_match_extra: Vec<accel::FwdPrefixSearch>,
     pub(crate) is_match_fwd: Option<accel::FwdPrefixSearch>,
     pub(crate) init_flags: InitialNodeFlags,
-    #[cfg(feature = "convergence_prefix")]
-    pub(crate) conv_prefix: bool,
     /// fixed-length negative lookbehind reject test paired with an `AnchoredFwd`
     /// body-literal prefix; verifies the lookbehind the SIMD prefix cannot.
     pub(crate) neg_lb: Option<prefix::NegLb>,
@@ -646,6 +645,8 @@ impl FindAll {
         matches!(self, FindAll::Dfa | FindAll::Hardened)
     }
 }
+
+const LINEAR_LITERAL_MAX: usize = 16;
 
 // not a security measure. only flags obvious cases where hardening results in better performance
 #[derive(Clone, Copy, Default)]
@@ -1587,7 +1588,7 @@ impl Regex {
                 auto_harden(&mut b, fwd_start, has_anchors_pre)
             }
         };
-        let hardened_opt = opts.hardening == HardeningMode::Always || ah.full;
+        let always_linear = opts.force_linear || opts.hardening == HardeningMode::Always;
         let (selected, rev_skip, is_match_fwd) = if opts.disable_prefixes {
             (None, None, None)
         } else {
@@ -1599,10 +1600,11 @@ impl Regex {
                 min_len,
                 max_cap,
                 ah.no_fwd_prefix,
-                hardened_opt || opts.force_linear,
+                always_linear || ah.full,
                 opts.force_convergence,
             )?
         };
+        let selected = selected.filter(|kind| !always_linear || !kind.is_fwd());
         #[cfg(feature = "debug")]
         {
             let kind = match (&selected, &rev_skip) {
@@ -1688,6 +1690,12 @@ impl Regex {
                 extra.sort_by_key(|run| std::cmp::Reverse(run.len()));
                 extra.dedup();
                 extra.truncate(2);
+                if always_linear {
+                    literal.truncate(LINEAR_LITERAL_MAX);
+                    for run in &mut extra {
+                        run.truncate(LINEAR_LITERAL_MAX);
+                    }
+                }
                 (
                     Some(accel::FwdPrefixSearch::Literal(
                         simd::FwdLiteralSearch::new(&literal),
@@ -1763,7 +1771,8 @@ impl Regex {
         // lots of conditions when something else is better.. possibly removing it entirely
         let always_nullable = initial_nullability == Nullability::ALWAYS;
         let max_len_limit = if always_nullable { 512 } else { 100 };
-        let use_bounded = !opts.disable_prefixes
+        let use_bounded = !always_linear
+            && !opts.disable_prefixes
             && !has_fwd_prefix
             && max_length.is_some()
             && max_len <= max_len_limit
@@ -1774,7 +1783,7 @@ impl Regex {
             && (!empty_nullable || always_nullable);
 
         let bounded = if use_bounded {
-            Some(bdfa::BDFA::new(&mut b, fwd_start)?)
+            Some(bdfa::BDFA::new(&mut b, fwd_start, max_cap)?)
         } else {
             None
         };
@@ -1804,16 +1813,13 @@ impl Regex {
             None
         };
 
-        let need_nn_cycle =
-            (hardened_opt && !has_bounded && fixed_length.is_none() && max_cap >= 64)
-                || initial_nullability == Nullability::ALWAYS;
-        let nn_cycle = need_nn_cycle && fwd.has_nonnullable_cycle(&mut b, 256);
-        let hardened = opts.force_linear
-            || (hardened_opt
-                && !has_bounded
-                && fixed_length.is_none()
-                && max_cap >= 64
-                && nn_cycle);
+        let auto_hardened = ah.full && !has_bounded && fixed_length.is_none() && max_cap >= 64;
+        let nn_cycle = (auto_hardened || always_nullable) && fwd.has_nonnullable_cycle(&mut b, 256);
+        let single_pass = class_plus.is_some()
+            || rev_end_anchored
+            || (fixed_length.is_some() && !always_nullable);
+        let hardened =
+            opts.force_linear || (always_linear && !single_pass) || (auto_hardened && nn_cycle);
         let find_all = compute_find_all(
             is_empty_lang,
             fwd_begin_anchored,
@@ -1839,8 +1845,6 @@ impl Regex {
         };
         #[cfg(feature = "convergence_prefix")]
         let mut conv_b: Option<ldfa::LDFA> = None;
-        #[cfg(feature = "convergence_prefix")]
-        let mut conv_prefix = false;
         if let (Some(rev_ts), Some((search, resume_node, b_node))) = (rev_ts.as_mut(), rev_skip) {
             #[cfg(not(feature = "convergence_prefix"))]
             let _ = b_node;
@@ -1861,7 +1865,7 @@ impl Regex {
                         b.pp(pruned_node),
                         b.pp(union)
                     );
-                    rev_ts.get_or_register(&mut b, union)
+                    rev_ts.get_or_register(&mut b, union)?
                 }
                 None => 0,
             };
@@ -1882,12 +1886,11 @@ impl Regex {
                     fwd_window.max(rev_window)
                 };
                 conv_b = Some(ldfa::LDFA::new_fwd(&mut b, b_node, max_cap)?);
-                conv_prefix = true;
             }
             rev_ts.install_prefix(&mut b, search, resume as u32, window)?;
         }
         if let Some(rev) = rev_ts.as_mut().filter(|_| !b.starts_with_ts(ts_rev_start)) {
-            rev.enable_dead_skip();
+            rev.enable_dead_skip()?;
         }
 
         #[cfg(feature = "stream")]
@@ -1896,11 +1899,11 @@ impl Regex {
             let rev_pruned = b.prune_begin_eps(ts_rev_start);
             stream::StreamInit {
                 start_node: node_fwd_simpl,
-                seek_fwd: ts_fwd.get_or_register(&mut b, fwd_pruned).into(),
+                seek_fwd: ts_fwd.get_or_register(&mut b, fwd_pruned)?.into(),
                 seek_rev: rev_ts
                     .as_mut()
                     .expect("stream builds rev_ts")
-                    .get_or_register(&mut b, rev_pruned)
+                    .get_or_register(&mut b, rev_pruned)?
                     .into(),
             }
         };
@@ -1934,9 +1937,10 @@ impl Regex {
                 fwd_ts: ts_fwd,
                 rev: rev_anchored,
                 rev_ts,
-                is_match_dfa: ismatch::IsMatchDfa::Pending(rev_basis),
-                ism_elim: None,
-                ism_elim_fwd: None,
+                is_match_dfa: ismatch::IsMatchDfa::Pending {
+                    basis: rev_basis,
+                    use_prefix: !opts.disable_prefixes && !always_linear,
+                },
                 max_cap,
                 #[cfg(feature = "stream")]
                 stream: stream_init,
@@ -1967,7 +1971,6 @@ impl Regex {
             rev_end_anchored,
             full_anchored: fwd_begin_anchored && rev_end_anchored && !has_look,
             initial_nullability,
-            fwd_end_nullable,
             rev_end_nullable,
             hardened,
             has_bounded,
@@ -1980,8 +1983,6 @@ impl Regex {
             is_match_extra,
             is_match_fwd,
             init_flags: InitialNodeFlags::new(has_anchors, has_lb, has_la),
-            #[cfg(feature = "convergence_prefix")]
-            conv_prefix,
             neg_lb,
             group_names,
             captures_dispatch,
@@ -2162,6 +2163,9 @@ impl Regex {
                 crate::accel::Skipper::State(crate::accel::MintermSearchValue::SeqOffset(_)) => {
                     "SeqOffset".to_string()
                 }
+                crate::accel::Skipper::State(crate::accel::MintermSearchValue::FwdPrefix(p)) => {
+                    format!("FwdPrefix({})", p.variant_name())
+                }
                 crate::accel::Skipper::State(crate::accel::MintermSearchValue::All) => {
                     "All".to_string()
                 }
@@ -2180,7 +2184,11 @@ impl Regex {
     #[cfg(feature = "convergence_prefix")]
     #[allow(missing_docs)]
     pub fn uses_convergence_prefix(&self) -> bool {
-        self.conv_prefix
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .conv_b
+            .is_some()
     }
 
     #[cfg(feature = "diag")]
@@ -2320,9 +2328,7 @@ impl Regex {
             FindAll::Hardened | FindAll::Dfa => self.find_all_dfa(input),
             FindAll::Bounded => self.find_all_fwd_bounded(input),
             FindAll::FwdPrefix => match &self.prefix {
-                Some(prefix::PrefixKind::AnchoredFwd(fp)) => {
-                    self.find_all_fwd_prefix(fp, self.neg_lb.as_ref(), input)
-                }
+                Some(prefix::PrefixKind::AnchoredFwd(fp)) => self.find_all_fwd_prefix(fp, input),
                 _ => Err(Error::InternalError("FwdPrefix without AnchoredFwd prefix")),
             },
             FindAll::FwdLbPrefix => match &self.prefix {

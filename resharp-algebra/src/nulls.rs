@@ -547,13 +547,13 @@ pub const EID_ALWAYS0: u32 = NullsId::ALWAYS0.0;
 pub const EID_BEGIN0: u32 = NullsId::BEGIN0.0;
 pub const EID_END0: u32 = NullsId::END0.0;
 
-pub fn has_any_null(
-    effects_id: &[u16],
+pub fn has_any_null<E: Copy + Into<u32>>(
+    effects_id: &[E],
     effects: &[Vec<NullState>],
     state: u32,
     mask: Nullability,
 ) -> bool {
-    let eid = effects_id[state as usize] as u32;
+    let eid: u32 = effects_id[state as usize].into();
     if eid == 0 {
         return false;
     }
@@ -643,10 +643,7 @@ impl StartPositions {
 
     #[cold]
     fn insert_general(&mut self, pos: usize) {
-        let mut i = 0;
-        while i < self.runs.len() && self.runs[i].0 > pos {
-            i += 1;
-        }
+        let i = self.runs.partition_point(|&(lo, _)| lo > pos);
         if i < self.runs.len() {
             let (lo, hi) = self.runs[i];
             debug_assert!(lo <= pos);
@@ -674,15 +671,15 @@ pub fn push_null_desc(nulls: &mut StartPositions, v: usize) {
 }
 
 #[inline(always)]
-pub fn collect_nulls(
-    effects_id: &[u16],
+pub fn collect_nulls<E: Copy + Into<u32>>(
+    effects_id: &[E],
     effects: &[Vec<NullState>],
     state: u32,
     pos: usize,
     mask: Nullability,
     nulls: &mut StartPositions,
 ) {
-    let eid = effects_id[state as usize] as u32;
+    let eid: u32 = effects_id[state as usize].into();
     if eid != 0 {
         match eid {
             EID_ALWAYS0 => {

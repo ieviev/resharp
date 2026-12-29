@@ -44,7 +44,6 @@ pub struct RegexDump {
     pub star_loop: bool,
     pub is_empty_lang: bool,
     pub initial_nullability: resharp_algebra::nulls::Nullability,
-    pub fwd_end_nullable: bool,
     pub rev_end_nullable: bool,
     pub fwd_begin_anchored: bool,
     pub fwd_lb_stripped: bool,
@@ -73,8 +72,6 @@ pub struct RegexDump {
     pub rev_anchored: Option<LDFA>,
     pub is_match_dfa: Option<LDFA>,
     pub is_match_begin_dfa: Option<LDFA>,
-    #[cfg(feature = "convergence_prefix")]
-    pub conv_prefix: bool,
     #[cfg(feature = "convergence_prefix")]
     pub conv_b: Option<LDFA>,
     pub group_names: Vec<Option<String>>,
@@ -112,8 +109,8 @@ fn precompile_ldfa(ldfa: &mut LDFA, b: &mut RegexBuilder) -> Result<(), Error> {
 
 fn precompile_bdfa(bdfa: &mut BDFA, b: &mut RegexBuilder) -> Result<(), Error> {
     let n_mt = bdfa.minterms_lookup.iter().copied().max().unwrap_or(0) as usize + 1;
-    let mut visited: HashSet<u16> = HashSet::new();
-    let mut work: Vec<u16> = vec![bdfa.initial, bdfa.after_prefix];
+    let mut visited: HashSet<Sid> = HashSet::new();
+    let mut work: Vec<Sid> = vec![bdfa.initial, bdfa.after_prefix];
     while let Some(sid) = work.pop() {
         if !visited.insert(sid) {
             continue;
@@ -142,6 +139,7 @@ fn empty_ldfa() -> LDFA {
         effects_id: Vec::new(),
         effects: Vec::new(),
         center_effect_id: Vec::new(),
+        effect_ids: Default::default(),
         mt_log: 0,
         mt_lookup: [0u8; 256],
         minterms: Vec::new(),
@@ -205,7 +203,7 @@ impl Regex {
             precompile_ldfa(inner.rev.as_mut().unwrap(), &mut inner.b)?;
         }
         match &mut inner.is_match_dfa {
-            IsMatchDfa::Fwd(dfa) | IsMatchDfa::Rev(dfa) => precompile_ldfa(dfa, &mut inner.b)?,
+            IsMatchDfa::Single(dfa) => precompile_ldfa(dfa, &mut inner.b)?,
             IsMatchDfa::Split(begin, rest) => {
                 precompile_ldfa(begin, &mut inner.b)?;
                 precompile_ldfa(rest, &mut inner.b)?;
@@ -216,18 +214,16 @@ impl Regex {
             precompile_bdfa(inner.bounded.as_mut().unwrap(), &mut inner.b)?;
         }
         #[cfg(feature = "convergence_prefix")]
-        if self.conv_prefix {
-            if let Some(cb) = inner.conv_b.as_mut() {
-                precompile_ldfa(cb, &mut inner.b)?;
-            }
+        if let Some(cb) = inner.conv_b.as_mut() {
+            precompile_ldfa(cb, &mut inner.b)?;
         }
 
         let (is_match_dfa, is_match_begin_dfa, pending) =
             match std::mem::replace(&mut inner.is_match_dfa, IsMatchDfa::Unneeded) {
-                IsMatchDfa::Fwd(d) | IsMatchDfa::Rev(d) => (Some(d), None, None),
+                IsMatchDfa::Single(d) => (Some(d), None, None),
                 IsMatchDfa::Split(begin, rest) => (Some(rest), Some(begin), None),
                 IsMatchDfa::Unneeded => (None, None, None),
-                IsMatchDfa::Pending(n) => (None, None, Some(n)),
+                pending @ IsMatchDfa::Pending { .. } => (None, None, Some(pending)),
             };
         let dump = RegexDump {
             fixed_length: self.fixed_length,
@@ -237,7 +233,6 @@ impl Regex {
             star_loop: self.star_loop,
             is_empty_lang: self.is_empty_lang,
             initial_nullability: self.initial_nullability,
-            fwd_end_nullable: self.fwd_end_nullable,
             rev_end_nullable: self.rev_end_nullable,
             rev_end_anchored: self.rev_end_anchored,
             has_bounded: self.has_bounded,
@@ -283,13 +278,7 @@ impl Regex {
             is_match_dfa,
             is_match_begin_dfa,
             #[cfg(feature = "convergence_prefix")]
-            conv_prefix: self.conv_prefix,
-            #[cfg(feature = "convergence_prefix")]
-            conv_b: if self.conv_prefix {
-                inner.conv_b.take()
-            } else {
-                None
-            },
+            conv_b: inner.conv_b.take(),
             group_names: self.group_names.clone(),
             captures_dispatch: self.captures_dispatch.clone(),
         };
@@ -312,7 +301,7 @@ impl Regex {
             inner.rev = Some(rev);
         }
         inner.is_match_dfa = match pending {
-            Some(n) => IsMatchDfa::Pending(n),
+            Some(pending) => pending,
             None => IsMatchDfa::from_dump(dump.is_match_dfa, dump.is_match_begin_dfa),
         };
         if let Some(b) = dump.bounded {
@@ -344,8 +333,6 @@ impl Regex {
                 rev: dump.rev_anchored,
                 rev_ts: dump.rev_ts,
                 is_match_dfa: IsMatchDfa::from_dump(dump.is_match_dfa, dump.is_match_begin_dfa),
-                ism_elim: None,
-                ism_elim_fwd: None,
                 max_cap: 0,
                 #[cfg(feature = "convergence_prefix")]
                 conv_b: dump.conv_b,
@@ -379,7 +366,6 @@ impl Regex {
             find_all: dump.find_all,
             class_plus: dump.class_plus,
             initial_nullability: dump.initial_nullability,
-            fwd_end_nullable: dump.fwd_end_nullable,
             rev_end_nullable: dump.rev_end_nullable,
             hardened: false,
             rev_end_anchored: dump.rev_end_anchored,
@@ -391,8 +377,6 @@ impl Regex {
             is_match_fwd: dump.is_match_fwd,
             fwd_lb_begin_classes: dump.fwd_lb_begin_classes,
             init_flags: crate::InitialNodeFlags::new(dump.has_anchors, dump.has_lb, dump.has_la),
-            #[cfg(feature = "convergence_prefix")]
-            conv_prefix: dump.conv_prefix,
             neg_lb: dump.neg_lb,
             lb_check_bytes: dump.lb_check_bytes,
             fwd_lb_begin_nullable: dump.fwd_lb_begin_nullable,

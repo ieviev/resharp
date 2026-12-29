@@ -14,6 +14,8 @@ const DIED: u16 = u16::MAX;
 const NO_END: usize = usize::MAX;
 const SET_CAP: usize = 1024;
 const LIVE_CAP: usize = 1 << 16;
+const LIVE_CELL_CAP: usize = 1 << 22;
+const BACK_CELL_CAP: usize = 1 << 22;
 
 struct Action {
     from: u32,
@@ -31,10 +33,14 @@ pub struct Linear {
     begin_acts: FxHashMap<u32, u32>,
     center_rel: Vec<u32>,
     end_rel: Vec<u32>,
-    live_bits: Vec<u64>,
+    /// per slot, how far behind the current position the longest reachable end is, 0 when it is
+    /// here or later, `NOT_NULLABLE` when none is reachable
+    live_ends: Vec<u32>,
     live_off: Vec<u32>,
-    live_map: FxHashMap<Box<[u64]>, u32>,
+    live_map: FxHashMap<Box<[u32]>, u32>,
     back: FxHashMap<(u32, u32), u32>,
+    /// slots computed for `back`, the only set sized work per byte
+    back_cells: usize,
     entries: Vec<(u32, u32)>,
     memo: Vec<(u32, u32)>,
     buf: Vec<u32>,
@@ -74,10 +80,11 @@ impl Linear {
             begin_acts: FxHashMap::default(),
             center_rel: Vec::new(),
             end_rel: Vec::new(),
-            live_bits: Vec::new(),
+            live_ends: Vec::new(),
             live_off: vec![0],
             live_map: FxHashMap::default(),
             back: FxHashMap::default(),
+            back_cells: 0,
             entries: Vec::new(),
             memo: Vec::new(),
             buf: Vec::new(),
@@ -95,7 +102,9 @@ impl Linear {
             return Ok(id);
         }
         if self.sets.len() >= SET_CAP {
-            return Err(Error::CapacityExceeded);
+            return Err(Error::LimitReached(
+                "too many state sets in the hardened scan",
+            ));
         }
         for &sid in set.iter() {
             let s = sid as usize;
@@ -201,41 +210,42 @@ impl Linear {
         Ok(id)
     }
 
-    fn intern_live(&mut self, mut bits: Vec<u64>) -> Result<u32, Error> {
-        while bits.last() == Some(&0) {
-            bits.pop();
+    fn intern_live(&mut self, mut ends: Vec<u32>) -> Result<u32, Error> {
+        while ends.last() == Some(&NOT_NULLABLE) {
+            ends.pop();
         }
-        let bits = bits.into_boxed_slice();
-        if let Some(&id) = self.live_map.get(&bits) {
+        let ends = ends.into_boxed_slice();
+        if let Some(&id) = self.live_map.get(&ends) {
             return Ok(id);
         }
         let id = self.live_map.len();
-        if id >= LIVE_CAP {
-            return Err(Error::CapacityExceeded);
+        if id >= LIVE_CAP || self.live_ends.len() + ends.len() > LIVE_CELL_CAP {
+            return Err(Error::LimitReached(
+                "too many end vectors in the hardened scan",
+            ));
         }
-        self.live_bits.extend_from_slice(&bits);
-        self.live_off.push(self.live_bits.len() as u32);
-        self.live_map.insert(bits, id as u32);
+        self.live_ends.extend_from_slice(&ends);
+        self.live_off.push(self.live_ends.len() as u32);
+        self.live_map.insert(ends, id as u32);
         Ok(id as u32)
     }
 
     #[inline(always)]
-    fn has(&self, live: u32, slot: u16) -> bool {
+    fn end_behind(&self, live: u32, slot: u16) -> u32 {
         let lo = self.live_off[live as usize] as usize;
         let hi = self.live_off[live as usize + 1] as usize;
-        let w = lo + (slot >> 6) as usize;
-        w < hi && self.live_bits[w] & (1u64 << (slot & 63)) != 0
+        let i = lo + slot as usize;
+        if i < hi {
+            self.live_ends[i]
+        } else {
+            NOT_NULLABLE
+        }
     }
 
     fn end_live(&mut self, asid: u32) -> Result<u32, Error> {
         let set = &self.sets[asid as usize];
-        let mut bits = vec![0u64; (set.len() + 63) / 64];
-        for (i, &sid) in set.iter().enumerate() {
-            if self.end_rel[sid as usize] != NOT_NULLABLE {
-                bits[i >> 6] |= 1u64 << (i & 63);
-            }
-        }
-        self.intern_live(bits)
+        let ends = set.iter().map(|&sid| self.end_rel[sid as usize]).collect();
+        self.intern_live(ends)
     }
 
     #[inline(always)]
@@ -257,16 +267,27 @@ impl Linear {
     fn step_back_slow(&mut self, act: u32, live_next: u32) -> Result<u32, Error> {
         let a = &self.actions[act as usize];
         let set = &self.sets[a.from as usize];
-        let mut bits = vec![0u64; (set.len() + 63) / 64];
-        for (i, &sid) in set.iter().enumerate() {
-            let j = a.map[i];
-            if self.center_rel[sid as usize] != NOT_NULLABLE
-                || (j != DIED && self.has(live_next, j))
-            {
-                bits[i >> 6] |= 1u64 << (i & 63);
-            }
+        self.back_cells += set.len() + 1;
+        if self.back_cells > BACK_CELL_CAP {
+            return Err(Error::LimitReached(
+                "too many backward steps in the hardened scan",
+            ));
         }
-        let live = self.intern_live(bits)?;
+        let ends = set
+            .iter()
+            .zip(a.map.iter())
+            .map(|(&sid, &j)| {
+                let later = match j {
+                    DIED => NOT_NULLABLE,
+                    j => match self.end_behind(live_next, j) {
+                        NOT_NULLABLE => NOT_NULLABLE,
+                        behind => behind.saturating_sub(1),
+                    },
+                };
+                self.center_rel[sid as usize].min(later)
+            })
+            .collect();
+        let live = self.intern_live(ends)?;
         let id = self.entries.len() as u32;
         self.entries.push((act, live));
         self.back.insert((act, live_next), id);
@@ -375,22 +396,15 @@ impl LDFA {
                         } else {
                             lin.entries[buf[p - lo] as usize]
                         };
-                        if !lin.has(e_live, j) {
+                        let behind = lin.end_behind(e_live, j);
+                        if behind == NOT_NULLABLE {
                             break;
                         }
-                        let sid = lin.sets[a.next as usize][j as usize] as usize;
-                        let rel = if p == len {
-                            lin.end_rel[sid]
-                        } else {
-                            lin.center_rel[sid]
-                        };
-                        if rel != NOT_NULLABLE {
-                            let e = p - rel as usize;
-                            if best == NO_END || e > best {
-                                best = e;
-                            }
+                        let end = p - behind as usize;
+                        if best == NO_END || end > best {
+                            best = end;
                         }
-                        if p == hi {
+                        if behind > 0 || p == hi {
                             break;
                         }
                         a = &lin.actions[e_act as usize];

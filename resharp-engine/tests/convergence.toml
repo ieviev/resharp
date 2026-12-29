@@ -299,3 +299,11 @@ pattern = '.*1(?=\w)a*'
 input = "11 "
 matches = [[0, 1]]
 prefix_kind = "Convergence"
+
+[[test]]
+name = "right_side_verify_past_step_limit"
+pattern = '[0-9]+xml[a-z0-9 ]{90}z*'
+input = "1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml !1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xml 1xmlzz"
+matches = [[91, 187]]
+ascii = true
+not_prefix_kind = "Convergence"

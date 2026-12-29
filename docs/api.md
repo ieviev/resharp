@@ -104,7 +104,8 @@ pub enum Error {
     NodeCapacityExceeded(usize), // hit max_node_capacity
     PatternTooLarge,         // hit parser/algebra size cap
     Serialize(String),
-    CaptureTooComplex(&'static str), // capture tracking hit a tag/guard/state/run limit
+    CaptureTooComplex(&'static str), // captures too complex to track
+    LimitReached(&'static str), // hit an internal limit
     UnsupportedInMultiline,  // compiles with multiline(false)
     InternalError(&'static str),
     SetMember(usize, &'static str), // regex_set feature: member index and reason

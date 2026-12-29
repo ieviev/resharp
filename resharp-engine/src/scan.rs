@@ -1,17 +1,20 @@
 use std::collections::HashMap;
 
+use rustc_hash::FxHashMap;
+
 use resharp_algebra::nulls::{
-    push_null_desc, NullState, Nullability, StartPositions, EID_BEGIN0, EID_CENTER0, EID_END0,
-    EID_NONE,
+    push_null_desc, NullState, Nullability, NullsId, StartPositions, EID_BEGIN0, EID_CENTER0,
+    EID_END0, EID_NONE,
 };
 use resharp_algebra::{NodeId, RegexBuilder};
 
 use crate::accel::{MintermSearchValue, Skipper};
 use crate::ldfa::{dfa_delta, Sid, DFA_DEAD, DFA_MISSING, NO_MATCH};
+use crate::Error;
 
 pub(crate) struct ScanTables {
     pub(crate) center_table: *const Sid,
-    pub(crate) center_effect_id: *const u16,
+    pub(crate) center_effect_id: *const Sid,
     pub(crate) effects: *const Vec<NullState>,
     pub(crate) data: *const u8,
     pub(crate) minterms_lookup: *const u8,
@@ -57,7 +60,7 @@ pub(crate) fn collect_rev_complex(
 
 #[inline(always)]
 fn collect_max<const REV: bool>(
-    effects_id: &[u16],
+    effects_id: &[Sid],
     effects: &[Vec<NullState>],
     state: u32,
     pos: usize,
@@ -99,7 +102,7 @@ fn collect_max<const REV: bool>(
 
 #[inline(always)]
 pub(crate) fn collect_max_fwd(
-    effects_id: &[u16],
+    effects_id: &[Sid],
     effects: &[Vec<NullState>],
     state: u32,
     pos: usize,
@@ -111,7 +114,7 @@ pub(crate) fn collect_max_fwd(
 
 #[inline(always)]
 pub(crate) fn collect_max_rev(
-    effects_id: &[u16],
+    effects_id: &[Sid],
     effects: &[Vec<NullState>],
     state: u32,
     pos: usize,
@@ -226,12 +229,12 @@ fn skip_rev(
             Some(skip_pos) => {
                 if skip_pos != *pos {
                     *pos = skip_pos + 1;
-                    let eid = unsafe { *t.center_effect_id.add(*curr as usize) };
-                    if eid != EID_NONE as _ {
-                        if eid == EID_CENTER0 as _ {
+                    let eid = unsafe { *t.center_effect_id.add(*curr as usize) as u32 };
+                    if eid != EID_NONE {
+                        if eid == EID_CENTER0 {
                             nulls.add(*pos + 1);
                         } else {
-                            collect_rev_center_simple(t.effects, eid as u32, *pos + 1, nulls);
+                            collect_rev_center_simple(t.effects, eid, *pos + 1, nulls);
                         }
                     }
                     if skip_pos == 0 {
@@ -247,9 +250,9 @@ fn skip_rev(
         },
         Skipper::State(searcher) => {
             let lo = searcher.find_rev(&data[..*pos]).unwrap_or(0);
-            let eid = unsafe { *t.center_effect_id.add(*curr as usize) };
-            if eid == EID_NONE as _ {
-            } else if eid == EID_CENTER0 as _ {
+            let eid = unsafe { *t.center_effect_id.add(*curr as usize) as u32 };
+            if eid == EID_NONE {
+            } else if eid == EID_CENTER0 {
                 nulls.add_range(lo + 1, *pos);
             } else {
                 let v = unsafe { &*t.effects.add(eid as usize) };
@@ -258,7 +261,7 @@ fn skip_rev(
                     nulls.add_range(lo + 1 + rel, *pos + rel);
                 } else {
                     for p in (lo + 1..*pos).rev() {
-                        collect_rev_center_simple(t.effects, eid as u32, p, nulls);
+                        collect_rev_center_simple(t.effects, eid, p, nulls);
                     }
                 }
             }
@@ -330,15 +333,15 @@ pub(crate) fn collect_rev<const EARLY_EXIT: bool, const SKIP: bool>(
                 "[collect_rev step] curr={curr} pos_after_decrement={pos} mt={mt} next={next}"
             );
             curr = next as u32;
-            let eid = *center_effect_id.add(curr as usize); // bounds: see `register_state`
-            if eid != EID_NONE as _ {
-                if eid == EID_CENTER0 as _ {
+            let eid = *center_effect_id.add(curr as usize) as u32; // bounds: see `register_state`
+            if eid != EID_NONE {
+                if eid == EID_CENTER0 {
                     nulls.add(pos);
                     if EARLY_EXIT {
                         return Ok((curr, pos, false));
                     }
                 } else {
-                    collect_rev_center_simple(t.effects, eid as u32, pos, nulls);
+                    collect_rev_center_simple(t.effects, eid, pos, nulls);
                     if EARLY_EXIT && !nulls.is_empty() {
                         return Ok((curr, pos, false));
                     }
@@ -352,17 +355,17 @@ pub(crate) fn collect_rev<const EARLY_EXIT: bool, const SKIP: bool>(
 
 #[inline(always)]
 pub(crate) unsafe fn fwd_update<const IS_END: bool>(
-    effect_id: *const u16,
+    effect_id: *const Sid,
     effects: *const Vec<NullState>,
     state: u32,
     pos: usize,
     max_end: usize,
 ) -> usize {
-    let eid = unsafe { *effect_id.add(state as usize) }; // bounds: see `register_state`
-    if eid == EID_NONE as u16 {
+    let eid = unsafe { *effect_id.add(state as usize) as u32 }; // bounds: see `register_state`
+    if eid == EID_NONE {
         return max_end;
     }
-    if eid == EID_CENTER0 as u16 {
+    if eid == EID_CENTER0 {
         return if max_end == NO_MATCH {
             pos
         } else {
@@ -415,7 +418,7 @@ pub(crate) fn state_searcher(skips: &[Skipper], sid: u8) -> &MintermSearchValue 
 #[inline(never)]
 pub(crate) fn scan_fwd_verify<const SKIP: bool>(
     t: &ScanTables,
-    effects_id: *const u16,
+    effects_id: *const Sid,
     skip_ids: &[u8],
     skip_searchers: &[Skipper],
     mut curr: u32,
@@ -526,7 +529,7 @@ pub(crate) fn scan_fwd_verify<const SKIP: bool>(
 #[cfg_attr(not(feature = "stream"), allow(dead_code))]
 pub(crate) fn scan_fwd_first_null<const SKIP: bool>(
     t: &ScanTables,
-    effects_id: *const u16,
+    effects_id: *const Sid,
     skip_ids: &[u8],
     skip_searchers: &[Skipper],
     mut curr: u32,
@@ -595,7 +598,7 @@ pub(crate) fn scan_fwd_first_null<const SKIP: bool>(
 #[inline(never)]
 pub(crate) fn scan_fwd<const SKIP: bool>(
     t: &ScanTables,
-    effects_id: *const u16,
+    effects_id: *const Sid,
     skip_ids: &[u8],
     skip_searchers: &[Skipper],
     mut l_state: u32,
@@ -672,26 +675,56 @@ pub(crate) fn scan_fwd<const SKIP: bool>(
     (l_state, l_pos, max_end, false)
 }
 
+/// Builder null ids are global and unbounded, a DFA stores its own dense ones.
+fn intern_effect(
+    effect_ids: &mut FxHashMap<u32, Sid>,
+    effects: &mut Vec<Vec<NullState>>,
+    b: &mut RegexBuilder,
+    id: NullsId,
+) -> Result<Sid, Error> {
+    if let Some(&eid) = effect_ids.get(&id.0) {
+        return Ok(eid);
+    }
+    let eid = Sid::try_from(effects.len()).map_err(|_| Error::CapacityExceeded)?;
+    effects.push(b.nulls_entry_vec(id.0));
+    effect_ids.insert(id.0, eid);
+    Ok(eid)
+}
+
+/// The `EID_*` constants keep their value in every DFA.
+pub(crate) fn reserved_effects(
+    b: &mut RegexBuilder,
+) -> Result<(FxHashMap<u32, Sid>, Vec<Vec<NullState>>), Error> {
+    let (mut effect_ids, mut effects) = (FxHashMap::default(), Vec::new());
+    for id in EID_NONE..=EID_END0 {
+        intern_effect(&mut effect_ids, &mut effects, b, NullsId(id))?;
+    }
+    Ok((effect_ids, effects))
+}
+
 pub(crate) fn register_state(
     state_nodes: &mut Vec<NodeId>,
     node_to_state: &mut HashMap<NodeId, Sid>,
-    effects_id: &mut Vec<u16>,
-    center_effect_id: &mut Vec<u16>,
+    effects_id: &mut Vec<Sid>,
+    center_effect_id: &mut Vec<Sid>,
+    effect_ids: &mut FxHashMap<u32, Sid>,
     effects: &mut Vec<Vec<NullState>>,
     b: &mut RegexBuilder,
     node: NodeId,
     force: bool,
-) -> Sid {
+) -> Result<Sid, Error> {
     if !force {
         if let Some(&sid) = node_to_state.get(&node) {
-            return sid;
+            return Ok(sid);
         }
     }
-    let sid = state_nodes.len() as Sid;
-    state_nodes.push(node);
-    node_to_state.entry(node).or_insert(sid);
+    let sid = Sid::try_from(state_nodes.len()).map_err(|_| Error::CapacityExceeded)?;
     let eff_id = b.get_nulls_id(node);
     let eid = b.center_nulls_id(eff_id);
+    let full = intern_effect(effect_ids, effects, b, eff_id)?;
+    let center = intern_effect(effect_ids, effects, b, eid)?;
+    state_nodes.push(node);
+    node_to_state.entry(node).or_insert(sid);
     #[cfg(feature = "debug")]
     eprintln!(
         "[register_state] sid={sid} node={} eff_id={} eid={} full_vec={:?} center_vec={:?}",
@@ -702,23 +735,17 @@ pub(crate) fn register_state(
         b.nulls_entry_vec(eid.0)
     );
     if sid as usize >= effects_id.len() {
-        effects_id.resize(sid as usize + 1, 0u16);
+        effects_id.resize(sid as usize + 1, EID_NONE as Sid);
     }
     if sid as usize >= center_effect_id.len() {
-        center_effect_id.resize(sid as usize + 1, EID_NONE as u16);
+        center_effect_id.resize(sid as usize + 1, EID_NONE as Sid);
     }
-    effects_id[sid as usize] = eff_id.0 as u16;
-    center_effect_id[sid as usize] = eid.0 as u16;
-    let target = eff_id.0.max(eid.0) as usize;
-    if effects.len() <= target {
-        effects.resize(target + 1, Vec::new());
-    }
-    effects[eff_id.0 as usize] = b.nulls_entry_vec(eff_id.0);
-    effects[eid.0 as usize] = b.nulls_entry_vec(eid.0);
+    effects_id[sid as usize] = full;
+    center_effect_id[sid as usize] = center;
     // all of these must hold while matching
     debug_assert!((sid as usize) < effects_id.len());
     debug_assert!((sid as usize) < center_effect_id.len());
     debug_assert!((effects_id[sid as usize] as usize) < effects.len());
     debug_assert!((center_effect_id[sid as usize] as usize) < effects.len());
-    sid
+    Ok(sid)
 }

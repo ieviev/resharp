@@ -7,15 +7,15 @@ use resharp_algebra::nulls::{
     collect_nulls, NullState, Nullability, NullsId, StartPositions, EID_ALWAYS0, EID_BEGIN0,
     EID_CENTER0, EID_END0, EID_NONE,
 };
-use resharp_algebra::solver::{Solver, TSetId};
+use resharp_algebra::solver::TSetId;
 use resharp_algebra::{NodeId, RegexBuilder};
 
 use crate::accel::{MintermSearchValue, Skipper};
 use crate::minterms::{collect_sets, collect_tregex_leaves, transition_term, PartitionTree};
 pub(crate) use crate::scan::{collect_max_fwd, collect_max_rev};
 use crate::scan::{
-    collect_rev, collect_rev_complex, fwd_update, register_state, scan_fwd, scan_fwd_first_null,
-    scan_fwd_verify, ScanTables,
+    collect_rev, collect_rev_complex, fwd_update, register_state, reserved_effects, scan_fwd,
+    scan_fwd_first_null, scan_fwd_verify, ScanTables,
 };
 use crate::{Error, Match};
 
@@ -188,6 +188,88 @@ fn skip_is_profitable(bytes: &[u8]) -> bool {
         .sum();
     freq_sum < SKIP_FREQ_THRESHOLD
 }
+
+fn profitable_skip_ranges(bytes: &[u8]) -> Option<Vec<(u8, u8)>> {
+    let ranges = crate::accel::byte_ranges(bytes);
+    if ranges.is_empty() || ranges.len() > 4 {
+        return None;
+    }
+    if !skip_is_profitable(bytes) {
+        return None;
+    }
+    if bytes.len() > 128 && (256 - bytes.len()) < 16 {
+        return None;
+    }
+    Some(ranges)
+}
+
+fn build_offset_skip(b: &mut RegexBuilder, node: NodeId) -> Option<crate::accel::SeqOffsetSearch> {
+    const MAX_DEPTH: usize = 3;
+    if b.get_nulls_id(node) != NullsId::EMPTY {
+        return None;
+    }
+    let branches = advancing_branches(b, node);
+    if branches.is_empty() {
+        return None;
+    }
+    let all_adv = branches
+        .iter()
+        .fold(TSetId::EMPTY, |acc, &(s, _)| b.solver().or_id(acc, s));
+    let mut best: Option<Vec<TSetId>> = None;
+    let self_loop = node_self_loop(b, node);
+    for &(s0, m0) in &branches {
+        let not_s0 = b.solver().not_id(s0);
+        if b.solver().and_id(self_loop, not_s0) != TSetId::EMPTY {
+            continue;
+        }
+        let bound = b.solver().and_id(all_adv, not_s0);
+        if let Some(chain) = extend_chain(b, node, s0, m0, bound, MAX_DEPTH) {
+            let take = match &best {
+                None => true,
+                Some(prev) => chain.len() > prev.len(),
+            };
+            if chain.len() >= 2 && take {
+                best = Some(chain);
+            }
+        }
+    }
+    let chain = best?;
+    let byte_sets_raw: Vec<Vec<u8>> = chain.iter().map(|&s| b.solver().collect_bytes(s)).collect();
+    if byte_sets_raw
+        .iter()
+        .any(|bs| bs.is_empty() || bs.len() > 64)
+    {
+        return None;
+    }
+    let not_s0 = b.solver().not_id(chain[0]);
+    let bound_set = b.solver().and_id(all_adv, not_s0);
+    let bound_bytes = b.solver().collect_bytes(bound_set);
+    let bound = if bound_bytes.is_empty() {
+        None
+    } else if bound_bytes.len() <= 3 {
+        Some(crate::accel::SeqBound::Bytes(
+            crate::simd::RevSearchBytes::new(bound_bytes),
+        ))
+    } else {
+        let ranges = crate::accel::byte_ranges(&bound_bytes);
+        if ranges.is_empty() || ranges.len() > 4 {
+            return None;
+        }
+        Some(crate::accel::SeqBound::Ranges(
+            crate::simd::RevSearchRanges::new(ranges),
+        ))
+    };
+    let all_sets: Vec<crate::accel::TSet> = byte_sets_raw
+        .iter()
+        .map(|bs| crate::accel::TSet::from_bytes(bs))
+        .collect();
+    let seq = crate::accel::RevTeddySearch::new(chain.len(), &byte_sets_raw, all_sets, 0);
+    Some(crate::accel::SeqOffsetSearch {
+        seq,
+        seq_len: chain.len(),
+        bound,
+    })
+}
 #[cfg_attr(feature = "serialize", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serialize", allow(missing_docs))]
 pub struct LDFA {
@@ -198,9 +280,11 @@ pub struct LDFA {
     pub prune_memo: FxHashMap<(NodeId, bool), NodeId>,
     pub begin_table: Vec<Sid>,
     pub center_table: Vec<Sid>,
-    pub effects_id: Vec<u16>,
+    pub effects_id: Vec<Sid>,
     pub effects: Vec<Vec<NullState>>,
-    pub center_effect_id: Vec<u16>,
+    pub center_effect_id: Vec<Sid>,
+    #[cfg_attr(feature = "serialize", serde(skip))]
+    pub effect_ids: FxHashMap<u32, Sid>,
     pub mt_log: u32,
     #[cfg_attr(feature = "serialize", serde(with = "crate::dump::array256"))]
     pub mt_lookup: [u8; 256],
@@ -260,9 +344,9 @@ impl LDFA {
         let mut node_to_state: HashMap<NodeId, Sid> = HashMap::new();
         node_to_state.insert(NodeId::BOT, DFA_DEAD);
 
-        let mut effects_id: Vec<u16> = vec![0u16; 2]; // slots 0,1 (MISSING, DEAD)
-        let mut center_effect_id: Vec<u16> = vec![EID_NONE as u16; 2];
-        let mut effects: Vec<Vec<NullState>> = Vec::new();
+        let mut effects_id: Vec<Sid> = vec![EID_NONE as Sid; 2]; // slots 0,1 (MISSING, DEAD)
+        let mut center_effect_id: Vec<Sid> = vec![EID_NONE as Sid; 2];
+        let (mut effect_ids, mut effects) = reserved_effects(b)?;
 
         let mut prune_memo: FxHashMap<(NodeId, bool), NodeId> = FxHashMap::default();
 
@@ -272,11 +356,12 @@ impl LDFA {
             &mut node_to_state,
             &mut effects_id,
             &mut center_effect_id,
+            &mut effect_ids,
             &mut effects,
             b,
             initial,
             true,
-        );
+        )?;
 
         // state 3
         let bshape = crate::prefix::rev_boundary_shape(b, initial);
@@ -290,11 +375,12 @@ impl LDFA {
             &mut node_to_state,
             &mut effects_id,
             &mut center_effect_id,
+            &mut effect_ids,
             &mut effects,
             b,
             initial_pruned,
             false,
-        );
+        )?;
 
         let der0 = b.der(initial, Nullability::BEGIN)?;
         let mut begin_table = vec![DFA_DEAD; minterms.len()];
@@ -314,11 +400,12 @@ impl LDFA {
                 &mut node_to_state,
                 &mut effects_id,
                 &mut center_effect_id,
+                &mut effect_ids,
                 &mut effects,
                 b,
                 t,
                 false,
-            );
+            )?;
             if state_nodes.len() > max_capacity {
                 return Err(Error::CapacityExceeded);
             }
@@ -346,6 +433,7 @@ impl LDFA {
             effects_id,
             effects,
             center_effect_id,
+            effect_ids,
             mt_log,
             mt_lookup: u8_lookup,
             minterms,
@@ -377,8 +465,8 @@ impl LDFA {
         if cap > self.effects_id.len() {
             let new_len = self.effects_id.len().max(4) * 2;
             let new_len = new_len.max(cap);
-            self.effects_id.resize(new_len, 0u16);
-            self.center_effect_id.resize(new_len, EID_NONE as u16);
+            self.effects_id.resize(new_len, EID_NONE as Sid);
+            self.center_effect_id.resize(new_len, EID_NONE as Sid);
         }
         let stride = 1usize << self.mt_log;
         let needed = cap * stride;
@@ -395,33 +483,35 @@ impl LDFA {
         debug_assert!(self.center_table.len() >= cap * stride);
     }
 
-    pub fn get_or_register(&mut self, b: &mut RegexBuilder, node: NodeId) -> Sid {
+    pub fn get_or_register(&mut self, b: &mut RegexBuilder, node: NodeId) -> Result<Sid, Error> {
         let sid = register_state(
             &mut self.state_nodes,
             &mut self.node_to_state,
             &mut self.effects_id,
             &mut self.center_effect_id,
+            &mut self.effect_ids,
             &mut self.effects,
             b,
             node,
             false,
-        );
+        )?;
         self.ensure_capacity(sid);
-        sid
+        Ok(sid)
     }
 
-    fn get_or_register_ver(&mut self, b: &mut RegexBuilder, node: NodeId) -> Sid {
+    fn get_or_register_ver(&mut self, b: &mut RegexBuilder, node: NodeId) -> Result<Sid, Error> {
         let known = self.state_nodes.len();
         let sid = register_state(
             &mut self.state_nodes,
             &mut self.node_to_state_ver,
             &mut self.effects_id,
             &mut self.center_effect_id,
+            &mut self.effect_ids,
             &mut self.effects,
             b,
             node,
             false,
-        );
+        )?;
         if sid as usize >= known {
             if self.ver.len() <= sid as usize {
                 self.ver.resize(sid as usize + 1, false);
@@ -429,7 +519,7 @@ impl LDFA {
             self.ver[sid as usize] = true;
         }
         self.ensure_capacity(sid);
-        sid
+        Ok(sid)
     }
 
     pub fn enable_verified(&mut self, b: &mut RegexBuilder) -> Result<(), Error> {
@@ -448,9 +538,9 @@ impl LDFA {
             let mut t = transition_term(b, der0, self.minterms[idx]);
             t = b.prune_fwd(t, &mut self.prune_memo);
             t = b.accept_lone_lookahead(t);
-            begin.push(self.get_or_register_ver(b, t));
+            begin.push(self.get_or_register_ver(b, t)?);
         }
-        self.ver_initial = self.get_or_register_ver(b, initial);
+        self.ver_initial = self.get_or_register_ver(b, initial)?;
         self.ver_begin = begin;
         Ok(())
     }
@@ -625,9 +715,13 @@ impl LDFA {
         if node == NodeId::MISSING {
             return Ok(());
         }
+        self.ensure_capacity(state_id);
+        if crate::simd::has_simd() {
+            self.try_build_skip_simd(b, state_id as usize)?;
+        }
         let sder = b.der(node, Nullability::CENTER).map_err(Error::Algebra)?;
         let src_ver = self.ver.get(state_id as usize).copied().unwrap_or(false)
-            && self.center_effect_id[state_id as usize] == EID_NONE as u16;
+            && self.center_effect_id[state_id as usize] == EID_NONE as Sid;
         for mt_idx in 0..self.minterms.len() {
             let delta = self.dfa_delta(state_id, mt_idx as u32);
             if self.center_table[delta] != DFA_MISSING {
@@ -650,36 +744,30 @@ impl LDFA {
                 return Err(Error::NodeCapacityExceeded(b.max_node_capacity));
             }
             let next_sid = if src_ver {
-                self.get_or_register_ver(b, next_node)
+                self.get_or_register_ver(b, next_node)?
             } else {
-                self.get_or_register(b, next_node)
+                self.get_or_register(b, next_node)?
             };
             self.ensure_capacity(next_sid);
+            if next_sid == DFA_DEAD && self.dead_skip {
+                self.ensure_dead_skip()?;
+            }
             let delta = self.dfa_delta(state_id, mt_idx as u32);
             self.center_table[delta] = next_sid;
-            if next_sid == DFA_DEAD && self.dead_skip {
-                self.ensure_dead_skip();
-            }
-        }
-        if crate::simd::has_simd() {
-            self.try_build_skip_simd(b, state_id as usize);
         }
         Ok(())
     }
 
-    fn try_build_skip_simd(&mut self, b: &mut RegexBuilder, state: usize) {
+    fn try_build_skip_simd(&mut self, b: &mut RegexBuilder, state: usize) -> Result<(), Error> {
         if self.skip_ids[state] != 0 {
-            return;
+            return Ok(());
         }
         let node = self.state_nodes[state];
         if node == NodeId::MISSING || node == NodeId::BOT {
-            return;
+            return Ok(());
         }
 
-        let sder = match b.der(node, Nullability::CENTER) {
-            Ok(d) => d,
-            Err(_) => return,
-        };
+        let sder = b.der(node, Nullability::CENTER)?;
 
         let mut notany = TSetId::EMPTY;
         let mut stack = vec![(sder, TSetId::FULL)];
@@ -695,128 +783,54 @@ impl LDFA {
 
         let bytes = b.solver().collect_bytes(any);
         if bytes.len() == 256 {
-            return;
+            return Ok(());
         }
         if bytes.is_empty() {
-            self.skip_ids[state] = self.get_or_create_skip_all();
-            return;
+            self.skip_ids[state] = self.get_or_create_skip_all()?;
+            return Ok(());
         }
         if bytes.len() <= 3 {
-            self.skip_ids[state] = self.get_or_create_skip_exact(bytes);
-            return;
+            self.skip_ids[state] = self.get_or_create_skip_exact(bytes)?;
+            return Ok(());
         }
-        if let Some(sid) = self.try_build_range_skip(&bytes) {
-            self.skip_ids[state] = sid;
-            return;
+        if let Some(ranges) = profitable_skip_ranges(&bytes) {
+            self.skip_ids[state] = self.get_or_create_skip_range(ranges)?;
+            return Ok(());
         }
         if !self.is_forward {
-            if let Some(sid) = self.try_build_offset_skip(b, node) {
-                self.skip_ids[state] = sid;
+            if let Some(search) = build_offset_skip(b, node) {
+                self.skip_ids[state] =
+                    self.push_skip(Skipper::State(MintermSearchValue::SeqOffset(search)))?;
             }
         }
+        Ok(())
     }
 
-    fn try_build_offset_skip(&mut self, b: &mut RegexBuilder, node: NodeId) -> Option<u8> {
-        const MAX_DEPTH: usize = 3;
-        if b.get_nulls_id(node) != NullsId::EMPTY {
-            return None;
-        }
-        let branches = advancing_branches(b, node);
-        if branches.is_empty() {
-            return None;
-        }
-        let all_adv = branches
-            .iter()
-            .fold(TSetId::EMPTY, |acc, &(s, _)| b.solver().or_id(acc, s));
-        let mut best: Option<Vec<TSetId>> = None;
-        let self_loop = node_self_loop(b, node);
-        for &(s0, m0) in &branches {
-            let not_s0 = b.solver().not_id(s0);
-            if b.solver().and_id(self_loop, not_s0) != TSetId::EMPTY {
-                continue;
-            }
-            let bound = b.solver().and_id(all_adv, not_s0);
-            if let Some(chain) = extend_chain(b, node, s0, m0, bound, MAX_DEPTH) {
-                let take = match &best {
-                    None => true,
-                    Some(prev) => chain.len() > prev.len(),
-                };
-                if chain.len() >= 2 && take {
-                    best = Some(chain);
-                }
-            }
-        }
-        let chain = best?;
-        let byte_sets_raw: Vec<Vec<u8>> =
-            chain.iter().map(|&s| b.solver().collect_bytes(s)).collect();
-        if byte_sets_raw
-            .iter()
-            .any(|bs| bs.is_empty() || bs.len() > 64)
-        {
-            return None;
-        }
-        let not_s0 = b.solver().not_id(chain[0]);
-        let bound_set = b.solver().and_id(all_adv, not_s0);
-        let bound_bytes = b.solver().collect_bytes(bound_set);
-        let bound = if bound_bytes.is_empty() {
-            None
-        } else if bound_bytes.len() <= 3 {
-            Some(crate::accel::SeqBound::Bytes(
-                crate::simd::RevSearchBytes::new(bound_bytes),
-            ))
-        } else {
-            let tset = crate::accel::TSet::from_bytes(&bound_bytes);
-            let ranges: Vec<(u8, u8)> = Solver::pp_collect_ranges(&tset).into_iter().collect();
-            if ranges.is_empty() || ranges.len() > 4 {
-                return None;
-            }
-            Some(crate::accel::SeqBound::Ranges(
-                crate::simd::RevSearchRanges::new(ranges),
-            ))
-        };
-        let all_sets: Vec<crate::accel::TSet> = byte_sets_raw
-            .iter()
-            .map(|bs| crate::accel::TSet::from_bytes(bs))
-            .collect();
-        let seq = crate::accel::RevTeddySearch::new(chain.len(), &byte_sets_raw, all_sets, 0);
-        self.skip_searchers
-            .push(Skipper::State(MintermSearchValue::SeqOffset(
-                crate::accel::SeqOffsetSearch {
-                    seq,
-                    seq_len: chain.len(),
-                    bound,
-                },
-            )));
-        Some(self.skip_searchers.len() as u8)
-    }
-
-    fn try_build_range_skip(&mut self, bytes: &[u8]) -> Option<u8> {
-        let tset = crate::accel::TSet::from_bytes(bytes);
-        let ranges: Vec<(u8, u8)> = Solver::pp_collect_ranges(&tset).into_iter().collect();
-        if ranges.is_empty() || ranges.len() > 4 {
-            return None;
-        }
-        if !skip_is_profitable(bytes) {
-            return None;
-        }
-        if bytes.len() > 128 && (256 - bytes.len()) < 16 {
-            return None;
-        }
-        Some(self.get_or_create_skip_range(ranges))
-    }
-
-    pub(crate) fn enable_dead_skip(&mut self) {
+    pub(crate) fn enable_dead_skip(&mut self) -> Result<(), Error> {
         self.dead_skip = true;
         let first = (DFA_DEAD as usize + 1) << self.mt_log;
         if self.center_table[first..].contains(&DFA_DEAD) {
-            self.ensure_dead_skip();
+            self.ensure_dead_skip()?;
         }
+        Ok(())
     }
 
-    fn ensure_dead_skip(&mut self) {
+    fn ensure_dead_skip(&mut self) -> Result<(), Error> {
         if self.skip_ids.len() > DFA_DEAD as usize && self.skip_ids[DFA_DEAD as usize] == 0 {
-            self.skip_ids[DFA_DEAD as usize] = self.get_or_create_skip_all();
+            self.skip_ids[DFA_DEAD as usize] = self.get_or_create_skip_all()?;
         }
+        Ok(())
+    }
+
+    pub(crate) fn install_fwd_prefix(
+        &mut self,
+        b: &mut RegexBuilder,
+        search: crate::accel::FwdPrefixSearch,
+    ) -> Result<(), Error> {
+        self.create_state(b, self.pruned)?;
+        self.skip_ids[self.pruned as usize] =
+            self.push_skip(Skipper::State(MintermSearchValue::FwdPrefix(search)))?;
+        Ok(())
     }
 
     pub(crate) fn install_prefix(
@@ -838,8 +852,7 @@ impl LDFA {
                 window,
             }
         };
-        self.skip_searchers.push(skipper);
-        let sid = self.skip_searchers.len() as u8;
+        let sid = self.push_skip(skipper)?;
         let p = self.pruned as usize;
         if p >= self.skip_ids.len() {
             self.skip_ids.resize(p + 1, 0);
@@ -861,30 +874,36 @@ impl LDFA {
         }
     }
 
+    fn push_skip(&mut self, skipper: Skipper) -> Result<u8, Error> {
+        let sid = u8::try_from(self.skip_searchers.len() + 1)
+            .map_err(|_| Error::LimitReached("more than 255 skip searchers in one DFA"))?;
+        self.skip_searchers.push(skipper);
+        Ok(sid)
+    }
+
     fn get_or_create_skip(
         &mut self,
         eq: impl Fn(&MintermSearchValue) -> bool,
         make: impl FnOnce() -> MintermSearchValue,
-    ) -> u8 {
+    ) -> Result<u8, Error> {
         for (i, s) in self.skip_searchers.iter().enumerate() {
             if let Skipper::State(v) = s {
                 if eq(v) {
-                    return (i + 1) as u8;
+                    return Ok((i + 1) as u8);
                 }
             }
         }
-        self.skip_searchers.push(Skipper::State(make()));
-        self.skip_searchers.len() as u8
+        self.push_skip(Skipper::State(make()))
     }
 
-    fn get_or_create_skip_all(&mut self) -> u8 {
+    fn get_or_create_skip_all(&mut self) -> Result<u8, Error> {
         self.get_or_create_skip(
             |v| matches!(v, MintermSearchValue::All),
             || MintermSearchValue::All,
         )
     }
 
-    fn get_or_create_skip_exact(&mut self, mut bytes: Vec<u8>) -> u8 {
+    fn get_or_create_skip_exact(&mut self, mut bytes: Vec<u8>) -> Result<u8, Error> {
         bytes.sort();
         self.get_or_create_skip(
             |v| matches!(v, MintermSearchValue::Exact(e) if e.bytes() == bytes),
@@ -892,7 +911,7 @@ impl LDFA {
         )
     }
 
-    fn get_or_create_skip_range(&mut self, mut ranges: Vec<(u8, u8)>) -> u8 {
+    fn get_or_create_skip_range(&mut self, mut ranges: Vec<(u8, u8)>) -> Result<u8, Error> {
         ranges.sort();
         self.get_or_create_skip(
             |v| matches!(v, MintermSearchValue::Range(r) if r.ranges() == ranges),
@@ -1902,7 +1921,7 @@ impl LDFA {
 
         #[cfg(feature = "debug")]
         {
-            let node = self.state_nodes[curr as usize];
+            let node = self.trace_node(curr);
             let eid = self.effects_id[curr as usize];
             eprintln!(
                 "[rev pos={start_pos}] state={curr} eid={eid} node={:.80} nulls={nulls:?}",
@@ -1971,7 +1990,7 @@ impl LDFA {
             );
             #[cfg(feature = "debug")]
             {
-                let node = self.state_nodes[curr as usize];
+                let node = self.trace_node(curr);
                 let eid = self.effects_id[curr as usize];
                 eprintln!(
                     "[rev pos={pos}] state={curr} eid={eid} node={} nulls={nulls:?}",
@@ -2041,6 +2060,15 @@ impl LDFA {
         Ok(())
     }
 
+    /// `MISSING` on a loaded DFA, dumps carry no nodes
+    #[cfg(feature = "debug")]
+    fn trace_node(&self, sid: u32) -> NodeId {
+        self.state_nodes
+            .get(sid as usize)
+            .copied()
+            .unwrap_or(NodeId::MISSING)
+    }
+
     #[cfg_attr(not(feature = "debug"), allow(unused_variables))]
     fn handle_rev_end(
         &mut self,
@@ -2063,7 +2091,7 @@ impl LDFA {
         let new_state = self.lazy_transition(b, sid, mt)?;
         #[cfg(feature = "debug")]
         {
-            let node = self.state_nodes[sid as usize];
+            let node = self.trace_node(sid as u32);
             let eid = self.effects_id[sid as usize];
             eprintln!(
                 "[pre end] sid={sid} new_state={new_state} eid={eid} node={:.80} nulls={nulls:?}",
@@ -2072,7 +2100,7 @@ impl LDFA {
         }
         #[cfg(feature = "debug")]
         {
-            let node = self.state_nodes[new_state as usize];
+            let node = self.trace_node(new_state as u32);
             let eid = self.effects_id[new_state as usize];
             eprintln!(
                 "[rev end] state={new_state} eid={eid} node={:.80} nulls={nulls:?}",

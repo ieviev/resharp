@@ -13,6 +13,12 @@ pub enum Skipper {
     },
 }
 
+pub(crate) fn byte_ranges(bytes: &[u8]) -> Vec<(u8, u8)> {
+    resharp_algebra::solver::Solver::pp_collect_ranges(&TSet::from_bytes(bytes))
+        .into_iter()
+        .collect()
+}
+
 #[cfg_attr(feature = "serialize", derive(serde::Serialize, serde::Deserialize))]
 pub struct SeqOffsetSearch {
     pub seq: RevTeddySearch,
@@ -42,6 +48,7 @@ pub enum MintermSearchValue {
     Range(crate::simd::RevSearchRanges),
     SeqOffset(SeqOffsetSearch),
     All,
+    FwdPrefix(FwdPrefixSearch),
 }
 
 impl MintermSearchValue {
@@ -82,6 +89,9 @@ impl MintermSearchValue {
                 }
             }
             MintermSearchValue::All => Some(0),
+            MintermSearchValue::FwdPrefix(_) => {
+                unreachable!("FwdPrefix skip is only installed on forward DFA states")
+            }
         }
     }
 
@@ -94,15 +104,14 @@ impl MintermSearchValue {
                 unreachable!("SeqOffset skip is only built for reverse DFA states")
             }
             MintermSearchValue::All => None,
+            MintermSearchValue::FwdPrefix(p) => p.find_fwd(haystack, 0),
         }
     }
 }
 
 #[cfg_attr(debug_assertions, derive(Debug))]
-#[cfg_attr(
-    feature = "serialize",
-    derive(serde::Serialize, serde::Deserialize, Clone)
-)]
+#[cfg_attr(feature = "serialize", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub enum FwdPrefixSearch {
     Literal(crate::simd::FwdLiteralSearch),
     Prefix(crate::simd::FwdPrefixSearch),

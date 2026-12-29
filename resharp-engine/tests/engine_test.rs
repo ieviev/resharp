@@ -2617,9 +2617,10 @@ mod quadratic {
             let _ = re.find_all(&hay).unwrap().len();
             t.elapsed().as_nanos().max(1)
         };
+        let best = |reps: usize| (0..3).map(|_| run(reps)).min().unwrap();
         run(20_000);
-        let baseline = run(80_000);
-        let scaled = run(640_000);
+        let baseline = best(80_000);
+        let scaled = best(640_000);
         scaled as f64 / baseline as f64
     }
 
@@ -5473,15 +5474,15 @@ fn lookbehind_kept_with_nullable_star_body_no_fwd_prefix() {
 #[ignore = "slow; run with --ignored"]
 fn conv_forced_differential_vs_regex_crate() {
     let pats = [
-        r"- ([^:]+): Rejected because ([^\n]+)",
-        r"\[([a-z-]+)\s+([^\]]+)\]",
-        r"foo([0-9]+)bar",
-        r"a+X[bc]+",
-        r"[a-z]+ foo [a-z]* QQ: [^\n]+",
-        r"\{([a-zA-Z0-9_.]+), ([^}]+)\}",
-        r"x[0-9]*Y[0-9]*z+",
-        r#"\s*([^=]+)="([^"]*)",?"#,
-        r#"((?:\\.|[^"])*)""#,
+        (r"- ([^:]+): Rejected because ([^\n]+)", true),
+        (r"\[([a-z-]+)\s+([^\]]+)\]", true),
+        (r"foo([0-9]+)bar", true),
+        (r"a+X[bc]+", true),
+        (r"[a-z]+ foo [a-z]* QQ: [^\n]+", true),
+        (r"\{([a-zA-Z0-9_.]+), ([^}]+)\}", true),
+        (r"x[0-9]*Y[0-9]*z+", false),
+        (r#"\s*([^=]+)="([^"]*)",?"#, false),
+        (r#"((?:\\.|[^"])*)""#, true),
     ];
     let alphabet = b"- :RejctdbcausXabcfo0129[]{}|.QYz_ =\"\\\n\t";
     let mut state: u64 = 0x9e3779b97f4a7c15;
@@ -5491,7 +5492,7 @@ fn conv_forced_differential_vs_regex_crate() {
         state ^= state << 17;
         state
     };
-    for pat in pats {
+    for (pat, convergence) in pats {
         let rs = resharp::Regex::with_options(
             pat,
             resharp::RegexOptions::default()
@@ -5499,10 +5500,7 @@ fn conv_forced_differential_vs_regex_crate() {
                 .force_convergence(true),
         )
         .unwrap();
-        assert!(
-            rs.uses_convergence_prefix(),
-            "pat={pat:?} did not select convergence even when forced"
-        );
+        assert_eq!(rs.uses_convergence_prefix(), convergence, "pat={pat:?}");
         let re = regex::bytes::RegexBuilder::new(pat)
             .unicode(false)
             .build()
@@ -13183,8 +13181,9 @@ fn nested_lookahead_budget_still_enforced_after_analysis() {
         ..Default::default()
     };
     let re = Regex::with_options(r"a(?=b(?!c))", opts).expect("compile");
+    assert!(re.is_match(b"xxabxx").unwrap());
     let err = re
-        .is_match(b"xxabxx")
+        .find_all(b"xxabxx")
         .expect_err("expected AnchorLimit at search");
     assert!(err.to_string().contains("anchor limit"), "got: {err:?}");
 }
@@ -13960,4 +13959,311 @@ fn dot_star_nonboundary_non_utf8_input_first_match() {
         .map(|m| (m.start, m.end))
         .collect();
     assert_eq!(got, vec![(0, 1)]);
+}
+
+const REPEAT_BOUND_CASES: &[(&str, &str, &str)] = &[
+    ("b[ab]{0,", r"}\d", "ab"),
+    ("b[ab]{", r"}\d", "ab"),
+    ("b[ab]{0,", r"}(?=\d)", "ab"),
+    (r"(?<=a)b[ab]{0,", r"}\d", "ab"),
+    (r"(?<!c)b[ab]{0,", r"}\d", "ab"),
+    ("b|b[ab]{0,", r"}\d", "ab"),
+    ("[a-z]|[a-z]{1,", r"}\d", "ab"),
+    ("[a-z]|[^ ]{1,", r"}\d", "ab"),
+    ("(?:[ab]{1,", r"}\d)?", "ab"),
+    ("(?:ab){", "}aa", "ab"),
+    (r"\w+(?:ab){", r"}aa\w+", "ab"),
+    (r"\w+xml[a-z]{0,", r"}\d", "axml"),
+    (r"\d*xml[a-z]{", r"}\d*", "xml"),
+];
+
+fn ascii_with_hardening(pattern: &str, mode: resharp::HardeningMode) -> Regex {
+    let opts = RegexOptions::default()
+        .unicode(resharp::UnicodeMode::Ascii)
+        .hardening(mode);
+    Regex::with_options(pattern, opts).unwrap_or_else(|e| panic!("{pattern}: {e:?}"))
+}
+
+fn random_bytes(alphabet: &[u8], len: usize, seed: u64) -> Vec<u8> {
+    let mut rng = XorShift(seed);
+    (0..len)
+        .map(|_| alphabet[rng.below(alphabet.len())])
+        .collect()
+}
+
+fn best_ns(f: impl Fn()) -> u128 {
+    (0..5)
+        .map(|_| {
+            let t = std::time::Instant::now();
+            f();
+            t.elapsed().as_nanos()
+        })
+        .min()
+        .unwrap()
+}
+
+#[test]
+fn hardening_always_is_linear_in_repeat_bound() {
+    for &(head, tail, unit) in REPEAT_BOUND_CASES {
+        let input = unit.repeat(200_000 / unit.len()).into_bytes();
+        let time = |k: usize| {
+            let pattern = format!("{head}{k}{tail}");
+            let re = ascii_with_hardening(&pattern, resharp::HardeningMode::Always);
+            assert!(!re.has_fwd_prefix(), "{pattern}");
+            assert_ne!(re.find_all_kind_name(), "Bounded", "{pattern}");
+            [
+                best_ns(|| assert!(re.is_match(&input).is_ok())),
+                best_ns(|| assert!(re.find_all(&input).is_ok())),
+            ]
+        };
+        let small = time(8);
+        for k in [90, 240] {
+            let large = time(k);
+            for (api, s, l) in [
+                ("is_match", small[0], large[0]),
+                ("find_all", small[1], large[1]),
+            ] {
+                assert!(
+                    l < 6 * s.max(500_000),
+                    "{head}{k}{tail} {api}: k=8 {s}ns, k={k} {l}ns"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn hardening_always_agrees_with_off_on_repeat_bounds() {
+    use resharp::HardeningMode;
+    let inputs: Vec<Vec<u8>> = (0..300)
+        .map(|i| {
+            let alphabet: &[u8] = if i % 2 == 0 { b"aab1" } else { b"abxmlc1 " };
+            random_bytes(alphabet, i % 40, 0x9e37_79b9_7f4a_7c15 + i as u64)
+        })
+        .collect();
+    for &(head, tail, unit) in REPEAT_BOUND_CASES {
+        for k in [1, 2, 5, 20] {
+            let pattern = format!("{head}{k}{tail}");
+            let off = ascii_with_hardening(&pattern, HardeningMode::Off);
+            let always = ascii_with_hardening(&pattern, HardeningMode::Always);
+            let body = unit.repeat(k);
+            let hits = [format!("{body}1"), format!("{body}aa")].map(String::into_bytes);
+            for input in inputs.iter().chain(&hits) {
+                let want = off.find_all(input).unwrap();
+                assert_eq!(always.find_all(input).unwrap(), want, "{pattern} {input:?}");
+                assert_eq!(
+                    always.is_match(input).unwrap(),
+                    !want.is_empty(),
+                    "is_match {pattern} {input:?}"
+                );
+            }
+        }
+    }
+}
+
+const REPEAT_WALK_PATTERNS: [(&str, &str); 10] = [
+    ("^x|b[ab]{0,", r"}\d"),
+    ("b[ab]{0,", r"}\d"),
+    ("b[ab]{", r"}\d"),
+    ("b[ab]{0,", r"}(?=\d)"),
+    ("b[ab]{0,", r"}\d(?=x)"),
+    ("b[ab]{0,", r"}\d$"),
+    ("(?<=a)b[ab]{0,", r"}\d"),
+    ("(?<=ba)b[ab]{", r"}\d"),
+    (r"(?<!\d)b[ab]{0,", r"}\d"),
+    ("(?<=b)[ab]{1,", r"}\d\b"),
+];
+
+#[test]
+fn is_match_agrees_with_find_all_on_repeat_bounds() {
+    use resharp::HardeningMode::{Auto, Off};
+    for (head, tail) in REPEAT_WALK_PATTERNS {
+        for (k, len) in [(3, 12), (90, 3_000)] {
+            let pattern = format!("{head}{k}{tail}");
+            for mode in [Auto, Off] {
+                let re = ascii_with_hardening(&pattern, mode);
+                for seed in 1..=8 {
+                    let miss = random_bytes(b"ab", len, seed);
+                    for suffix in ["", "1", "1x", "1a", "x1", "bab1 x"] {
+                        for input in [
+                            [&miss, suffix.as_bytes()].concat(),
+                            [suffix.as_bytes(), &miss].concat(),
+                        ] {
+                            assert_eq!(
+                                re.is_match(&input).unwrap(),
+                                !re.find_all(&input).unwrap().is_empty(),
+                                "{pattern} {mode:?} seed={seed} suffix={suffix:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn is_match_is_linear_in_repeat_bound_without_hardening() {
+    use resharp::HardeningMode::{Auto, Off};
+    let inputs = [b"ab".repeat(50_000), random_bytes(b"ab", 100_000, 7)];
+    for (head, tail) in REPEAT_WALK_PATTERNS {
+        for mode in [Auto, Off] {
+            let [small, large] =
+                [20, 480].map(|k| ascii_with_hardening(&format!("{head}{k}{tail}"), mode));
+            for input in &inputs {
+                let [fast, slow] =
+                    [&small, &large].map(|re| best_ns(|| assert!(!re.is_match(input).unwrap())));
+                assert!(
+                    slow < 5 * fast + 500_000,
+                    "{head}k{tail} {mode:?}: k=20 {fast}ns, k=480 {slow}ns"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn is_match_answers_on_adjacent_wide_repeats() {
+    let re = ascii_with_hardening("b[abc]{150}e[abc]{150}c", resharp::HardeningMode::Auto);
+    let miss = random_bytes(b"abc", 5_000, 3);
+    let body = random_bytes(b"abc", 150, 5);
+    let hit = [&miss, &b"b"[..], &body, b"e", &body, b"c"].concat();
+    for _ in 0..2 {
+        assert!(!re.is_match(&miss).unwrap());
+        assert!(re.is_match(&hit).unwrap());
+        assert_eq!(re.find_all(&hit).unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn both_directions_exploding_is_rejected() {
+    let mut input = random_bytes(b"ab", 200_000, 7);
+    input[100_000] = b'c';
+    let options = RegexOptions {
+        max_dfa_capacity: 10_000,
+        ..RegexOptions::default()
+            .unicode(resharp::UnicodeMode::Ascii)
+            .hardening(resharp::HardeningMode::Always)
+    };
+    let re = Regex::with_options("b[ab]{20}c[ab]{20}b", options).unwrap();
+    assert!(matches!(re.find_all(&input), Err(Error::CapacityExceeded)));
+    assert!(matches!(re.is_match(&input), Err(Error::CapacityExceeded)));
+}
+
+#[test]
+fn linear_set_overflow_is_rejected() {
+    let mut input = random_bytes(b"ab", 40_000, 7);
+    for i in (0..input.len()).step_by(1000) {
+        input[i] = b'9';
+    }
+    let re = ascii_with_hardening(r"b|b[ab]{0,480}\d", resharp::HardeningMode::Always);
+    assert!(matches!(re.find_all(&input), Err(Error::LimitReached(_))));
+}
+
+#[test]
+fn bounded_matcher_rejects_past_state_capacity() {
+    let input = random_bytes(b"ab", 20_000, 7);
+    let options = RegexOptions {
+        max_dfa_capacity: 1_000,
+        ..RegexOptions::default().unicode(resharp::UnicodeMode::Ascii)
+    };
+    let re = Regex::with_options(r"(?:b[ab]{0,60}\d)?", options).unwrap();
+    assert_eq!(re.find_all_kind_name(), "Bounded");
+    for _ in 0..2 {
+        assert!(matches!(re.find_all(&input), Err(Error::CapacityExceeded)));
+    }
+}
+
+#[test]
+fn hardened_find_all_stops_at_match_end() {
+    let input = vec![b'a'; 50_000];
+    let [small, large] = ["(?:a|aa)(?=a{5})", "(?:a|aa)(?=a{480})"].map(|pattern| {
+        let re = ascii_with_hardening(pattern, resharp::HardeningMode::Always);
+        assert_eq!(re.find_all_kind_name(), "Hardened");
+        best_ns(|| assert!(!re.find_all(&input).unwrap().is_empty()))
+    });
+    assert!(large < 5 * small, "{small}ns -> {large}ns");
+}
+
+#[test]
+fn out_of_order_starts_are_linear_in_input() {
+    let re = ascii_with_hardening("x|(?<=9.)a", resharp::HardeningMode::Always);
+    let [small, large] = [5_000, 50_000].map(|n| {
+        let input = b"9xa".repeat(n);
+        best_ns(|| assert_eq!(re.find_all(&input).unwrap().len(), 2 * n))
+    });
+    assert!(large < 40 * small, "{small}ns -> {large}ns");
+}
+
+#[test]
+fn hardened_lookarounds_agree_with_off() {
+    use resharp::HardeningMode;
+    for pattern in [
+        r"(?:a|aa)(?!a{0,4}9)",
+        r"(?:a|aa)(?=a{0,4}9)",
+        r"(?:a|ab|aba)(?=[ab]{0,3}b)",
+        r"a{1,3}(?=a{0,2}b|9)",
+        r"a{1,3}(?!a{2}9)",
+        r"a?(?=b{0,3}9)",
+        r"(?:a|ab(?=a{0,3}9))b?",
+        r"(?:ab?(?=[ab]{2}9)|b(?!a))",
+        r"x|(?<=9[ax]{0,5})a",
+        r"x+|(?<=9[ax]{0,3})a+(?!x{1,3}9)",
+        r"(?:a|aa)(?=a{0,3}$)",
+    ] {
+        let off = ascii_with_hardening(pattern, HardeningMode::Off);
+        let always = ascii_with_hardening(pattern, HardeningMode::Always);
+        for i in 0..2_000u64 {
+            let alphabet: &[u8] = [&b"ab9"[..], b"ax9", b"aaaa9b", b"ab \n"][i as usize % 4];
+            let input = random_bytes(alphabet, i as usize % 30, 0x9e37_79b9_7f4a_7c15 + i);
+            assert_eq!(
+                always.find_all(&input).unwrap(),
+                off.find_all(&input).unwrap(),
+                "{pattern} on {:?}",
+                String::from_utf8_lossy(&input)
+            );
+        }
+    }
+}
+
+#[test]
+fn more_than_65535_null_effects_keep_every_match() {
+    let input = [&b"9"[..], &[b'a'; 103]].concat();
+    for (pattern, want) in [("(?<=9a{0,102})a", 103), ("(?<!9a{0,101})a", 1)] {
+        let re = ascii_with_hardening(pattern, resharp::HardeningMode::Off);
+        assert_eq!(re.find_all(&input).unwrap().len(), want, "{pattern}");
+    }
+}
+
+#[test]
+fn hardened_backward_steps_are_capped() {
+    let re = ascii_with_hardening("[a9]|[a9]{8}9[a9]{8}9x?", resharp::HardeningMode::Always);
+    let small = random_bytes(b"a9", 10_000, 1);
+    assert!(re.find_all(&small).is_ok());
+    let large = random_bytes(b"a9", 2_000_000, 1);
+    assert!(matches!(
+        re.find_all(&large),
+        Err(resharp::Error::LimitReached(_))
+    ));
+}
+
+#[test]
+fn skip_ids_over_255_are_rejected() {
+    let pairs = (b'a'..=b'z').flat_map(|x| (x + 1..=b'z').map(move |y| (x as char, y as char)));
+    let (mut pattern, mut input) = (String::from(r"\A"), String::new());
+    for (i, (x, y)) in pairs.take(256).enumerate() {
+        if i == 255 {
+            let re = ascii_with_hardening(&pattern, resharp::HardeningMode::Auto);
+            assert_eq!(re.find_all(input.as_bytes()).unwrap().len(), 1);
+        }
+        pattern += &format!("[^{x}{y}]*[{x}{y}]");
+        input.extend(['0', y]);
+    }
+    let re = ascii_with_hardening(&pattern, resharp::HardeningMode::Auto);
+    for _ in 0..2 {
+        assert!(matches!(
+            re.find_all(input.as_bytes()),
+            Err(resharp::Error::LimitReached(_))
+        ));
+    }
 }

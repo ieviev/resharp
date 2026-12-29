@@ -4,6 +4,7 @@ use resharp_algebra::nulls::Nullability;
 use resharp_algebra::solver::{Solver, TSetId};
 use resharp_algebra::{Kind, NodeId, RegexBuilder};
 
+use crate::ldfa::Sid;
 use crate::minterms::{collect_sets, transition_term, PartitionTree};
 use crate::{Error, Match, Regex};
 
@@ -22,7 +23,7 @@ pub struct BDFA {
     #[cfg_attr(feature = "serialize", serde(skip))]
     pub states: Vec<NodeId>,
     #[cfg_attr(feature = "serialize", serde(skip))]
-    state_map: HashMap<NodeId, u16>,
+    state_map: HashMap<NodeId, Sid>,
     /// transition table: entry = (next_state << mt_log) | MATCH_BIT if the state matches.
     /// 0 = uncached sentinel.
     pub table: Vec<u32>,
@@ -39,18 +40,24 @@ pub struct BDFA {
     #[cfg_attr(feature = "serialize", serde(with = "crate::dump::array256"))]
     pub minterms_lookup: [u8; 256],
     /// initial state id.
-    pub initial: u16,
+    pub initial: Sid,
     /// SIMD prefix search.
     pub prefix: Option<crate::accel::FwdPrefixSearch>,
     /// prefix length in bytes.
     pub prefix_len: usize,
     /// state after transitioning through the prefix.
-    pub after_prefix: u16,
+    pub after_prefix: Sid,
+    #[cfg_attr(feature = "serialize", serde(skip))]
+    max_capacity: usize,
 }
 
 #[cfg_attr(feature = "serialize", allow(missing_docs))]
 impl BDFA {
-    pub fn new(b: &mut RegexBuilder, pattern_node: NodeId) -> Result<Self, Error> {
+    pub fn new(
+        b: &mut RegexBuilder,
+        pattern_node: NodeId,
+        max_capacity: usize,
+    ) -> Result<Self, Error> {
         let initial_node = b.mk_ordered(pattern_node, NodeId::MISSING, 0);
         let sets = collect_sets(b, initial_node);
         let minterms = PartitionTree::generate_minterms(sets, b.solver());
@@ -74,6 +81,7 @@ impl BDFA {
             prefix: None,
             prefix_len: 0,
             after_prefix: 1,
+            max_capacity: max_capacity.min((MATCH_BIT >> mt_log) as usize),
         };
         dfa.state_map.insert(NodeId::MISSING, 1);
         dfa.build_prefix(b, pattern_node)?;
@@ -231,8 +239,7 @@ impl BDFA {
         if freq_sum >= crate::prefix::SKIP_FREQ_THRESHOLD {
             return None;
         }
-        let tset = crate::accel::TSet::from_bytes(anchor_bytes);
-        let ranges: Vec<(u8, u8)> = Solver::pp_collect_ranges(&tset).into_iter().collect();
+        let ranges = crate::accel::byte_ranges(anchor_bytes);
         if ranges.is_empty() || ranges.len() > 3 {
             return None;
         }
@@ -257,11 +264,14 @@ impl BDFA {
         b.get_extra(node) >> 16
     }
 
-    fn register(&mut self, node: NodeId, b: &RegexBuilder) -> u16 {
+    fn register(&mut self, node: NodeId, b: &RegexBuilder) -> Result<Sid, Error> {
         if let Some(&sid) = self.state_map.get(&node) {
-            return sid;
+            return Ok(sid);
         }
-        let sid = self.states.len() as u16;
+        if self.states.len() >= self.max_capacity {
+            return Err(Error::CapacityExceeded);
+        }
+        let sid = self.states.len() as Sid;
         let mut match_step = 0u32;
         let mut match_best = 0u32;
         if node.0 > NodeId::BOT.0 {
@@ -301,14 +311,14 @@ impl BDFA {
         self.match_end_off.push(match_step - match_best);
         self.table
             .resize(self.table.len() + (1usize << self.mt_log), 0u32);
-        sid
+        Ok(sid)
     }
 
     #[inline(always)]
     pub fn transition(
         &mut self,
         b: &mut RegexBuilder,
-        state: u16,
+        state: Sid,
         mt_idx: usize,
     ) -> Result<u32, Error> {
         let delta = (state as usize) << self.mt_log | mt_idx;
@@ -366,7 +376,7 @@ impl BDFA {
     fn transition_slow(
         &mut self,
         b: &mut RegexBuilder,
-        state: u16,
+        state: Sid,
         mt_idx: usize,
     ) -> Result<u32, Error> {
         let head = self.states[state as usize];
@@ -383,7 +393,7 @@ impl BDFA {
         }
 
         let new_head = Self::rebuild_chain(b, &candidates);
-        let next_sid = self.register(new_head, b);
+        let next_sid = self.register(new_head, b)?;
 
         if cfg!(feature = "debug") {
             eprintln!(
@@ -416,8 +426,8 @@ impl BDFA {
 const MATCH_BIT: u32 = 1 << 31;
 
 #[inline(always)]
-pub(crate) fn entry_state(entry: u32, mt_log: u32) -> u16 {
-    ((entry & !MATCH_BIT) >> mt_log) as u16
+pub(crate) fn entry_state(entry: u32, mt_log: u32) -> Sid {
+    ((entry & !MATCH_BIT) >> mt_log) as Sid
 }
 
 #[repr(u8)]
@@ -434,15 +444,15 @@ fn bdfa_inner(
     ml: *const u8,
     data: *const u8,
     mt_log: u32,
-    initial: u16,
+    initial: Sid,
     match_rel: *const u32,
     match_end_off: *const u32,
-    state: u16,
+    state: Sid,
     mut pos: usize,
     len: usize,
     match_buf: *mut Match,
     match_cap: usize,
-) -> (u16, usize, usize) {
+) -> (Sid, usize, usize) {
     let mut mc: usize = 0;
     let initial_p = (initial as usize) << mt_log;
     let mut sp = (state as usize) << mt_log;
@@ -473,7 +483,7 @@ fn bdfa_inner(
             pos += 1;
         }
     }
-    ((sp >> mt_log) as u16, pos, mc)
+    ((sp >> mt_log) as Sid, pos, mc)
 }
 
 pub(crate) fn bdfa_scan<const PREFIX: u8, const ISMATCH: bool>(

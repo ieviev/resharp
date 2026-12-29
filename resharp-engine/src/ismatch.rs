@@ -1,71 +1,174 @@
-use crate::{Error, FindAll, Nullability, Regex};
+use crate::{Error, Nullability, Regex};
 use resharp_algebra::NodeId;
 
+#[derive(Clone, Copy, Debug)]
+enum IsMatchKind {
+    EmptyLang,
+    Anchored,
+    EndAnchored,
+    ClassPlus,
+    Bounded,
+    Contains,
+}
+
 pub(crate) enum IsMatchDfa {
-    Pending(NodeId),
-    Fwd(crate::ldfa::LDFA),
-    Rev(crate::ldfa::LDFA),
+    Pending {
+        basis: NodeId,
+        use_prefix: bool,
+    },
+    Single(crate::ldfa::LDFA),
     Split(crate::ldfa::LDFA, crate::ldfa::LDFA),
     #[cfg(feature = "serialize")]
     Unneeded,
 }
 
 impl IsMatchDfa {
+    fn build(
+        b: &mut resharp_algebra::RegexBuilder,
+        basis: NodeId,
+        use_prefix: bool,
+        max_cap: usize,
+    ) -> Result<Self, Error> {
+        let (begin, rest) = Regex::split_begin_arms(b, basis);
+        let rest = Self::build_contains(b, rest, use_prefix, max_cap)?;
+        Ok(match begin {
+            Some(begin) => IsMatchDfa::Split(crate::ldfa::LDFA::new_fwd(b, begin, max_cap)?, rest),
+            None => IsMatchDfa::Single(rest),
+        })
+    }
+
+    fn build_contains(
+        b: &mut resharp_algebra::RegexBuilder,
+        basis: NodeId,
+        use_prefix: bool,
+        max_cap: usize,
+    ) -> Result<crate::ldfa::LDFA, Error> {
+        let rev = b.ts_rev_start(basis)?;
+        let mut rev_prefix = None;
+        if use_prefix && crate::simd::has_simd() {
+            let plain = b
+                .try_elim_lookarounds(basis)
+                .map(|plain| crate::prefix::strip_leading_ts(b, plain));
+            let prefer_rev = plain.map_or(true, |plain| {
+                crate::prefix::starts_with_neg_lookbehind(b, plain)
+            });
+            if prefer_rev {
+                rev_prefix = crate::prefix::try_rev_prefix(b, rev)?;
+            }
+            if rev_prefix.is_none() {
+                if let Some(dfa) = Self::build_fwd_contains(b, plain, max_cap)? {
+                    return Ok(dfa);
+                }
+                if !prefer_rev {
+                    rev_prefix = crate::prefix::try_rev_prefix(b, rev)?;
+                }
+            }
+        }
+        let contains = b.mk_concat(rev, NodeId::TS);
+        let mut dfa = crate::ldfa::LDFA::new_rev(b, contains, max_cap)?;
+        if let Some((_, search)) = rev_prefix {
+            dfa.install_prefix(b, search, 0, 0)?;
+        }
+        Ok(dfa)
+    }
+
+    fn build_fwd_contains(
+        b: &mut resharp_algebra::RegexBuilder,
+        plain: Option<NodeId>,
+        max_cap: usize,
+    ) -> Result<Option<crate::ldfa::LDFA>, Error> {
+        let Some(plain) = plain else {
+            return Ok(None);
+        };
+        let Some(fp) = crate::prefix::select_contains_prefix(b, plain)? else {
+            return Ok(None);
+        };
+        if crate::prefix::fwd_states_explode(b, plain) {
+            return Ok(None);
+        }
+        let plain_ts = b.mk_concat(plain, NodeId::TS);
+        let contains = b.mk_concat(NodeId::TS, plain_ts);
+        let mut dfa = crate::ldfa::LDFA::new_fwd(b, contains, max_cap)?;
+        dfa.install_fwd_prefix(b, fp)?;
+        Ok(Some(dfa))
+    }
+
+    fn matches(
+        &mut self,
+        b: &mut resharp_algebra::RegexBuilder,
+        nulls: &mut crate::StartPositions,
+        input: &[u8],
+    ) -> Result<bool, Error> {
+        let dfa = match self {
+            IsMatchDfa::Single(dfa) => dfa,
+            IsMatchDfa::Split(begin, rest) => {
+                if begin.matches_from(b, 0, input)? {
+                    return Ok(true);
+                }
+                rest
+            }
+            #[cfg(feature = "serialize")]
+            IsMatchDfa::Unneeded => return Err(Error::InternalError("missing is_match DFA")),
+            IsMatchDfa::Pending { .. } => {
+                return Err(Error::InternalError("is_match DFA was not resolved"))
+            }
+        };
+        if dfa.is_forward {
+            return dfa.matches_from(b, 0, input);
+        }
+        nulls.clear();
+        dfa.collect_rev_first(b, input.len() - 1, input, nulls, None)?;
+        Ok(!nulls.is_empty())
+    }
+
     #[cfg(feature = "serialize")]
     pub(crate) fn from_dump(
         dfa: Option<crate::ldfa::LDFA>,
         begin: Option<crate::ldfa::LDFA>,
     ) -> Self {
-        match dfa {
-            Some(rest) if begin.is_some() => IsMatchDfa::Split(begin.unwrap(), rest),
-            Some(d) if d.is_forward => IsMatchDfa::Fwd(d),
-            Some(d) => IsMatchDfa::Rev(d),
-            None => IsMatchDfa::Unneeded,
+        match (dfa, begin) {
+            (Some(rest), Some(begin)) => IsMatchDfa::Split(begin, rest),
+            (Some(dfa), None) => IsMatchDfa::Single(dfa),
+            (None, _) => IsMatchDfa::Unneeded,
         }
     }
 }
 
 impl Regex {
-    pub(crate) fn eliminated_root(inner: &mut crate::RegexInner) -> Option<NodeId> {
-        if inner.ism_elim.is_none() {
-            let elim = match inner.is_match_dfa {
-                IsMatchDfa::Pending(basis) if basis.contains_lookaround(&inner.b) => {
-                    inner.b.try_elim_lookarounds(basis)
-                }
-                _ => None,
-            };
-            inner.ism_elim = Some(elim);
+    fn is_match_kind(&self) -> IsMatchKind {
+        if self.is_empty_lang {
+            IsMatchKind::EmptyLang
+        } else if self.fwd_begin_anchored {
+            IsMatchKind::Anchored
+        } else if self.class_plus.is_some() {
+            IsMatchKind::ClassPlus
+        } else if self.rev_end_anchored {
+            IsMatchKind::EndAnchored
+        } else if self.find_all == crate::FindAll::Bounded {
+            IsMatchKind::Bounded
+        } else {
+            IsMatchKind::Contains
         }
-        inner.ism_elim.flatten()
     }
 
-    fn resolve_is_match(inner: &mut crate::RegexInner) -> Result<(), Error> {
-        let elim = Self::eliminated_root(inner);
+    fn is_match_fwd_prefix(&self) -> Option<&crate::accel::FwdPrefixSearch> {
+        match &self.prefix {
+            Some(crate::prefix::PrefixKind::AnchoredFwd(fp)) => Some(fp),
+            _ => self.is_match_fwd.as_ref(),
+        }
+    }
+
+    fn resolve_is_match(&self, inner: &mut crate::RegexInner) -> Result<(), Error> {
         let crate::RegexInner {
             is_match_dfa,
             max_cap,
             b,
             ..
         } = inner;
-        let IsMatchDfa::Pending(basis) = *is_match_dfa else {
+        let IsMatchDfa::Pending { basis, use_prefix } = *is_match_dfa else {
             return Ok(());
         };
-        *is_match_dfa = if let Some(elim) = elim {
-            let with_ts = b.mk_concat(NodeId::TS, elim);
-            let contains = b.mk_concat(with_ts, NodeId::TS);
-            IsMatchDfa::Fwd(crate::ldfa::LDFA::new_fwd(b, contains, *max_cap)?)
-        } else {
-            let (begin, rest) = Self::split_begin_arms(b, basis);
-            let rev = b.ts_rev_start(rest)?;
-            let contains = b.mk_concat(rev, NodeId::TS);
-            let rev = crate::ldfa::LDFA::new_rev(b, contains, *max_cap)?;
-            match begin {
-                Some(begin) => {
-                    IsMatchDfa::Split(crate::ldfa::LDFA::new_fwd(b, begin, *max_cap)?, rev)
-                }
-                None => IsMatchDfa::Rev(rev),
-            }
-        };
+        *is_match_dfa = IsMatchDfa::build(b, basis, use_prefix, *max_cap)?;
         Ok(())
     }
 
@@ -97,49 +200,25 @@ impl Regex {
         &self,
         inner: &mut crate::RegexInner,
     ) -> Result<(), Error> {
-        match self.find_all {
-            FindAll::EmptyLang
-            | FindAll::Anchored
-            | FindAll::EndAnchored
-            | FindAll::ClassPlus
-            | FindAll::FwdPrefix => Ok(()),
-            FindAll::FwdLbPrefix if self.is_match_prefix.is_none() => Ok(()),
-            FindAll::Bounded => Ok(()),
-            _ => {
-                Self::resolve_is_match(inner)?;
-                if matches!(inner.is_match_dfa, IsMatchDfa::Unneeded) {
-                    return Err(Error::InternalError("missing is_match DFA"));
-                }
-                Ok(())
+        if matches!(self.is_match_kind(), IsMatchKind::Contains) {
+            self.resolve_is_match(inner)?;
+            if matches!(inner.is_match_dfa, IsMatchDfa::Unneeded) {
+                return Err(Error::InternalError("missing is_match DFA"));
             }
         }
+        Ok(())
     }
 
     pub(crate) fn is_match_dfa(&self, input: &[u8]) -> Result<bool, Error> {
         let inner = &mut *self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner.nulls.clear();
-        Self::resolve_is_match(inner)?;
+        self.resolve_is_match(inner)?;
         let crate::RegexInner {
             is_match_dfa,
             b,
             nulls,
             ..
         } = inner;
-        let rev = match is_match_dfa {
-            IsMatchDfa::Fwd(dfa) => return dfa.matches_from(b, 0, input),
-            IsMatchDfa::Rev(dfa) => dfa,
-            IsMatchDfa::Split(begin, rest) => {
-                if begin.matches_from(b, 0, input)? {
-                    return Ok(true);
-                }
-                rest
-            }
-            #[cfg(feature = "serialize")]
-            IsMatchDfa::Unneeded => return Err(Error::InternalError("missing is_match DFA")),
-            IsMatchDfa::Pending(_) => unreachable!("resolve_is_match leaves no pending state"),
-        };
-        rev.collect_rev_first(b, input.len() - 1, input, nulls, None)?;
-        Ok(!nulls.is_empty())
+        is_match_dfa.matches(b, nulls, input)
     }
 
     fn is_match_class_plus(&self, input: &[u8]) -> bool {
@@ -181,7 +260,7 @@ impl Regex {
     pub(crate) fn forward_rejects(&self, input: &[u8]) -> Result<bool, Error> {
         match &self.is_match_fwd {
             Some(fp) if !input.is_empty() => {
-                Ok(self.is_match_fwd_budget(fp, self.neg_lb.as_ref(), input)? == Some(false))
+                Ok(self.is_match_fwd_budget(fp, input)? == Some(false))
             }
             _ => Ok(false),
         }
@@ -200,7 +279,7 @@ impl Regex {
             return Ok(self.empty_input_match().is_some());
         }
         #[cfg(all(feature = "debug", debug_assertions))]
-        eprintln!("[is_match] path={:?}", self.find_all);
+        eprintln!("[is_match] path={:?}", self.is_match_kind());
         if self
             .initial_nullability
             .has(Nullability::BEGIN | Nullability::END)
@@ -220,75 +299,62 @@ impl Regex {
         {
             return Ok(false);
         }
-        match self.find_all {
-            FindAll::EmptyLang => Ok(false),
-            FindAll::Anchored => self.is_match_anchored(input),
-            FindAll::EndAnchored => self.is_match_end_anchored(input),
-            FindAll::ClassPlus => Ok(self.is_match_class_plus(input)),
-            FindAll::FwdPrefix => {
-                let Some(crate::prefix::PrefixKind::AnchoredFwd(fp)) = &self.prefix else {
-                    return Err(Error::InternalError("FwdPrefix without AnchoredFwd prefix"));
-                };
-                if self.required_literal_absent(input) {
-                    return Ok(false);
-                }
-                let eliminated = self.init_flags.has_la() && {
-                    let inner = &mut *self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                    Self::eliminated_root(inner).is_some()
-                };
-                if eliminated {
-                    return self.is_match_elim_prefix(fp, input);
-                }
-                self.is_match_fwd_prefix(fp, self.neg_lb.as_ref(), input)
-            }
-            FindAll::FwdLbPrefix => {
-                let search_start = if let Some(prefix) = &self.is_match_prefix {
-                    match prefix.find_fwd(input, 0) {
-                        None => return Ok(false),
-                        Some(_) if input.len() <= 256 => return self.is_match_dfa(input),
-                        Some(pos) => pos.saturating_sub(self.lb_check_bytes as usize),
-                    }
-                } else {
-                    0
-                };
-                let Some(crate::prefix::PrefixKind::AnchoredFwdLb(fp)) = &self.prefix else {
-                    return Err(Error::InternalError(
-                        "FwdLbPrefix without AnchoredFwdLb prefix",
-                    ));
-                };
-                self.is_match_fwd_lb_prefix_from(fp, input, search_start)
-            }
-            FindAll::Bounded => self.is_match_bounded(input),
-            _ => {
-                if self.required_literal_absent(input) {
-                    return Ok(false);
-                }
-                if let Some(fp) = &self.is_match_fwd {
-                    if let Some(found) =
-                        self.is_match_fwd_budget(fp, self.neg_lb.as_ref(), input)?
-                    {
-                        return Ok(found);
-                    }
-                }
-                if let Some(prefix) = &self.is_match_prefix {
-                    if self.fixed_length == Some(prefix.len() as u32)
-                        && !self.init_flags.has_anchors()
-                        && !self.init_flags.has_la()
-                        && !self.init_flags.has_lb()
-                        && self.neg_lb.is_none()
-                    {
-                        return Ok(true);
-                    }
-                }
-                self.is_match_dfa(input)
-            }
+        match self.is_match_kind() {
+            IsMatchKind::EmptyLang => Ok(false),
+            IsMatchKind::Anchored => self.is_match_anchored(input),
+            IsMatchKind::EndAnchored => self.is_match_end_anchored(input),
+            IsMatchKind::ClassPlus => Ok(self.is_match_class_plus(input)),
+            IsMatchKind::Bounded => self.is_match_bounded(input),
+            IsMatchKind::Contains => self.is_match_contains(input),
         }
+    }
+
+    fn is_match_contains(&self, input: &[u8]) -> Result<bool, Error> {
+        if let Some(fp) = self
+            .is_match_fwd_prefix()
+            .filter(|fp| self.is_exact_literal(fp))
+        {
+            return Ok(fp.find_fwd(input, 0).is_some());
+        }
+        if self.required_literal_absent(input) {
+            return Ok(false);
+        }
+        if self
+            .is_match_prefix
+            .as_ref()
+            .is_some_and(|p| self.is_exact_literal(p) && !self.init_flags.has_lb())
+        {
+            return Ok(true);
+        }
+        self.is_match_dfa(input)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn negative_lookahead_runs_one_plain_forward_dfa() {
+        let re = Regex::new(r"abcd(?!\w+z)").unwrap();
+        for (input, expected) in [
+            ("abcd", true),
+            ("abcdz", true),
+            ("abcd xz", true),
+            ("abcdxz", false),
+            ("abcdabcdz", true),
+            ("abcdabcdxz", false),
+            ("abcdxz abcdy", true),
+        ] {
+            assert_eq!(re.is_match(input.as_bytes()).unwrap(), expected, "{input}");
+        }
+        let inner = &mut *re.inner.lock().unwrap();
+        let IsMatchDfa::Single(dfa) = &inner.is_match_dfa else {
+            panic!("expected one DFA");
+        };
+        assert!(dfa.is_forward);
+        assert!(dfa.state_nodes.iter().all(|&n| !inner.b.contains_look(n)));
+    }
 
     #[test]
     fn short_input_does_not_build_match_states() {
@@ -920,7 +986,7 @@ mod tests {
     }
 
     #[test]
-    fn lookbehind_first_acceptance_matches_longest_scan() {
+    fn lookbehind_is_match_agrees_with_find_all() {
         let mut tested = 0;
         for pattern in [
             r"\bxml\b",
@@ -938,10 +1004,7 @@ mod tests {
                     .multiline(false),
             )
             .unwrap_or_else(|e| panic!("{pattern}: {e:?}"));
-            let Some(crate::prefix::PrefixKind::AnchoredFwdLb(fp)) = &re.prefix else {
-                continue;
-            };
-            tested += 1;
+            tested += (re.find_all_kind_name() == "FwdLbPrefix") as usize;
             for input in [
                 "x",
                 "xml",
@@ -960,8 +1023,7 @@ mod tests {
             ] {
                 let expected = !re.find_all(input.as_bytes()).unwrap().is_empty();
                 assert_eq!(
-                    re.is_match_fwd_lb_prefix_from(fp, input.as_bytes(), 0)
-                        .unwrap(),
+                    re.is_match(input.as_bytes()).unwrap(),
                     expected,
                     "{pattern} {input:?}"
                 );
@@ -971,25 +1033,7 @@ mod tests {
     }
 
     #[test]
-    fn lookbehind_is_match_stops_after_first_accepting_end() {
-        let re = Regex::with_options(
-            r"\bxml(?:a|ab{1,80})",
-            crate::RegexOptions::default()
-                .unicode(crate::UnicodeMode::Ascii)
-                .multiline(false),
-        )
-        .unwrap();
-        assert_eq!(re.find_all_kind_name(), "FwdLbPrefix");
-        let input = format!("{} xmla{}", "!".repeat(512), "b".repeat(80));
-        let before = re.inner.lock().unwrap().fwd.state_nodes.len();
-        assert!(re.is_match(input.as_bytes()).unwrap());
-        let after = re.inner.lock().unwrap().fwd.state_nodes.len();
-        assert!(after - before < 20, "created {} states", after - before);
-        assert_eq!(re.find_all(input.as_bytes()).unwrap()[0].end, input.len());
-    }
-
-    #[test]
-    fn lookbehind_prefix_starts_from_first_body_literal() {
+    fn lookbehind_is_match_agrees_with_find_all_past_short_inputs() {
         for pattern in [r"\bxml\b", r"(?<=ab)xml", r"(?<!a)xml", r"\bxml(?=x)"] {
             let re = Regex::with_options(
                 pattern,
@@ -998,10 +1042,7 @@ mod tests {
                     .multiline(false),
             )
             .unwrap();
-            let Some(crate::prefix::PrefixKind::AnchoredFwdLb(fp)) = &re.prefix else {
-                panic!("{pattern}")
-            };
-            let body = re.is_match_prefix.as_ref().unwrap();
+            assert_eq!(re.find_all_kind_name(), "FwdLbPrefix", "{pattern}");
             let inputs = [
                 "xml".to_string(),
                 "!xml!".into(),
@@ -1015,17 +1056,7 @@ mod tests {
                 format!("xml2{} abxmlx", "a".repeat(512)),
             ];
             for input in inputs {
-                let Some(pos) = body.find_fwd(input.as_bytes(), 0) else {
-                    continue;
-                };
-                let start = pos.saturating_sub(re.lb_check_bytes as usize);
                 let expected = !re.find_all(input.as_bytes()).unwrap().is_empty();
-                assert_eq!(
-                    re.is_match_fwd_lb_prefix_from(fp, input.as_bytes(), start)
-                        .unwrap(),
-                    expected,
-                    "{pattern} {input:?}"
-                );
                 assert_eq!(
                     re.is_match(input.as_bytes()).unwrap(),
                     expected,
@@ -1036,7 +1067,7 @@ mod tests {
     }
 
     #[test]
-    fn word_boundary_elimination_uses_literal_prefilter() {
+    fn word_boundary_uses_literal_prefilter() {
         let re = Regex::with_options(
             r"\bxml\b",
             crate::RegexOptions::default()
@@ -1047,15 +1078,11 @@ mod tests {
         assert!(!re.is_match(b"no match here").unwrap());
         assert!(matches!(
             re.inner.lock().unwrap().is_match_dfa,
-            IsMatchDfa::Pending(_)
+            IsMatchDfa::Pending { .. }
         ));
         assert!(re
             .is_match(format!("{} xml", "a".repeat(256)).as_bytes())
             .unwrap());
-        assert!(matches!(
-            re.inner.lock().unwrap().is_match_dfa,
-            IsMatchDfa::Pending(_)
-        ));
         for (input, expected) in [
             ("xml", true),
             ("!xml!", true),
@@ -1070,9 +1097,61 @@ mod tests {
             );
         }
         assert!(matches!(
-            re.inner.lock().unwrap().is_match_dfa,
-            IsMatchDfa::Fwd(_)
+            &re.inner.lock().unwrap().is_match_dfa,
+            IsMatchDfa::Single(dfa) if !dfa.is_forward
         ));
+    }
+
+    #[test]
+    fn is_match_reverse_prefix_agrees_with_unprefixed() {
+        let patterns = [
+            r"(?<!a)xml",
+            r"(?<!a)xml(?!l)",
+            r"(?<!a)xml|^ml",
+            r"(?<!a)xml|lam",
+            r"(?<!a)xml|(?<=x)lam",
+            r"((?<!a)|l)xml",
+            r"(?<!a)xml$",
+            r"(?<!a)(xml|lam)",
+            r"(?<!a)x+ml",
+            r"\bxml\b",
+            r"(?<![am])xm(?=l)",
+        ];
+        let mut skipping = 0;
+        for pattern in patterns {
+            let opts = || crate::RegexOptions::default().multiline(false);
+            let re = Regex::with_options(pattern, opts()).unwrap();
+            let mut plain_opts = opts();
+            plain_opts.disable_prefixes = true;
+            let plain = Regex::with_options(pattern, plain_opts).unwrap();
+            for len in 1..=6u32 {
+                for n in 0..4usize.pow(len) {
+                    let core: Vec<u8> = (0..len).map(|i| b"axml"[(n >> (2 * i)) & 3]).collect();
+                    for (pre, post) in [(0, 0), (40, 0), (0, 40), (40, 40)] {
+                        if pre + post > 0 && len > 5 {
+                            continue;
+                        }
+                        let input = [&vec![b' '; pre][..], &core, &vec![b' '; post]].concat();
+                        assert_eq!(
+                            re.is_match_dfa(&input).unwrap(),
+                            plain.is_match_dfa(&input).unwrap(),
+                            "{pattern} {:?}",
+                            String::from_utf8_lossy(&input)
+                        );
+                    }
+                }
+            }
+            skipping += match &re.inner.lock().unwrap().is_match_dfa {
+                IsMatchDfa::Single(dfa) | IsMatchDfa::Split(_, dfa) => {
+                    (!dfa.is_forward && dfa.can_skip()) as usize
+                }
+                _ => 0,
+            };
+        }
+        assert!(
+            skipping >= 3,
+            "only {skipping} patterns used a reverse prefix"
+        );
     }
 
     #[test]
@@ -1117,25 +1196,50 @@ mod tests {
 
     #[test]
     fn contains_dfas_have_both_stars() {
-        for (pattern, forward) in [(r"^a", true), (r"[^:]//+", false)] {
+        for pattern in [r"^a", r"[^:]//+", r"abcd(?!\w+z)", r"zebra[a-z ]{1,10}over"] {
             let re = Regex::new(pattern).unwrap();
-            let inner = &mut *re.inner.lock().unwrap();
-            let IsMatchDfa::Pending(basis) = inner.is_match_dfa else {
+            let IsMatchDfa::Pending { basis, .. } = re.inner.lock().unwrap().is_match_dfa else {
                 panic!("expected pending DFA")
             };
-            let expected = if forward {
-                let elim = inner.b.try_elim_lookarounds(basis).unwrap();
-                inner.b.mk_concat(NodeId::TS, elim)
-            } else {
-                inner.b.ts_rev_start(basis).unwrap()
-            };
-            let expected = inner.b.mk_concat(expected, NodeId::TS);
-            Regex::resolve_is_match(inner).unwrap();
-            let dfa = match (&inner.is_match_dfa, forward) {
-                (IsMatchDfa::Fwd(dfa), true) | (IsMatchDfa::Rev(dfa), false) => dfa,
-                _ => panic!("unexpected DFA direction for {pattern}"),
+            re.is_match_dfa(b"x").unwrap();
+            let inner = &mut *re.inner.lock().unwrap();
+            let b = &mut inner.b;
+            let (dfa, expected) = match &inner.is_match_dfa {
+                IsMatchDfa::Single(dfa) if dfa.is_forward => {
+                    let plain = b.try_elim_lookarounds(basis).unwrap();
+                    let plain_ts = b.mk_concat(plain, NodeId::TS);
+                    (dfa, b.mk_concat(NodeId::TS, plain_ts))
+                }
+                IsMatchDfa::Single(dfa) => {
+                    let rev = b.ts_rev_start(basis).unwrap();
+                    (dfa, b.mk_concat(rev, NodeId::TS))
+                }
+                _ => panic!("expected one DFA for {pattern}"),
             };
             assert_eq!(dfa.state_nodes[crate::ldfa::DFA_INITIAL as usize], expected);
+        }
+    }
+
+    #[test]
+    fn exploding_forward_patterns_build_reverse() {
+        for (pattern, forward) in [
+            (r"abcd(?!\w+z)", true),
+            (r"zebra[a-z ]{1,10}over", true),
+            (r"zebra[a-z]{20}\d", true),
+            (r"b[ab]{0,90}\d", true),
+            (r"a{20}\d", true),
+            (r"b[ab]{20}\d", false),
+            (r"babb[ab]{40}\d", false),
+            (r"b(ab|ba){20}\d", false),
+            (r"(b[ab]{30}|fo)\d", false),
+        ] {
+            let re = Regex::new(pattern).unwrap();
+            re.is_match_dfa(b"x").unwrap();
+            let built = &re.inner.lock().unwrap().is_match_dfa;
+            let IsMatchDfa::Single(dfa) = built else {
+                panic!("expected one DFA for {pattern}");
+            };
+            assert_eq!(dfa.is_forward, forward, "{pattern}");
         }
     }
 }

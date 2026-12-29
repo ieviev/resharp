@@ -57,10 +57,8 @@ unsafe fn teddy_chunk_rev<const N: usize>(
 }
 
 #[cfg_attr(debug_assertions, derive(Debug))]
-#[cfg_attr(
-    feature = "serialize",
-    derive(serde::Serialize, serde::Deserialize, Clone)
-)]
+#[cfg_attr(feature = "serialize", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct FwdLiteralSearch {
     pub(crate) needle: Vec<u8>,
     chunks: Vec<u64>,
@@ -456,10 +454,8 @@ impl RevSearchRanges {
 }
 
 #[cfg_attr(debug_assertions, derive(Debug))]
-#[cfg_attr(
-    feature = "serialize",
-    derive(serde::Serialize, serde::Deserialize, Clone)
-)]
+#[cfg_attr(feature = "serialize", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct FwdRangeSearch {
     len: usize,
     pub(crate) anchor_pos: usize,
@@ -743,10 +739,8 @@ impl RevTeddySearch {
 }
 
 #[cfg_attr(debug_assertions, derive(Debug))]
-#[cfg_attr(
-    feature = "serialize",
-    derive(serde::Serialize, serde::Deserialize, Clone)
-)]
+#[cfg_attr(feature = "serialize", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct FwdPrefixSearch {
     len: usize,
     num_simd: usize,

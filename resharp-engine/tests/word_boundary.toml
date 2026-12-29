@@ -610,3 +610,39 @@ name = "wb_before_nonascii_literal_after_word"
 pattern = '\bä'
 input = "xä ä"
 vs_regex = true
+
+[[test]]
+name = "wb_neg_lookahead_rejected_at_end"
+pattern = '\bab(?!ax)'
+input = "abax"
+matches = []
+
+[[test]]
+name = "wb_neg_lookahead_rejected_before_space"
+pattern = '\bab(?!ax)'
+input = "abax "
+matches = []
+
+[[test]]
+name = "wb_neg_lookahead_rejected_before_word"
+pattern = '\bab(?!ax)'
+input = "abaxa"
+matches = []
+
+[[test]]
+name = "wb_neg_lookahead_accepted"
+pattern = '\bab(?!ax)'
+input = "abay "
+matches = [[0, 2]]
+
+[[test]]
+name = "wb_neg_lookahead_rejected_two_literals"
+pattern = '\ba(?!bc)'
+input = "abc "
+matches = []
+
+[[test]]
+name = "wb_neg_lookahead_rejected_class_plus"
+pattern = '\bab(?![ab]+x)'
+input = "ababx "
+matches = []

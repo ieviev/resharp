@@ -1,6 +1,7 @@
 use resharp_algebra::nulls::Nullability;
-use resharp_algebra::solver::{Solver, TSetId};
+use resharp_algebra::solver::TSetId;
 use resharp_algebra::{Kind, NodeId, RegexBuilder};
+use rustc_hash::FxHashSet;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::Error;
@@ -328,7 +329,7 @@ impl PrefixSets {
         rev_start: NodeId,
     ) -> Result<Self, crate::Error> {
         let fwd = compute_fwd(b, node)?;
-        let rev = compute_rev(b, node, rev_start)?;
+        let rev = compute_rev(b, rev_start)?;
         Ok(Self {
             fwd_potential: fwd.potential,
             fwd_potential_stripped: fwd.potential_stripped,
@@ -386,29 +387,14 @@ fn compute_fwd(b: &mut RegexBuilder, node: NodeId) -> Result<FwdSets, crate::Err
     })
 }
 
-fn compute_rev(
-    b: &mut RegexBuilder,
-    node: NodeId,
-    rev_start: NodeId,
-) -> Result<RevSets, crate::Error> {
+fn compute_rev(b: &mut RegexBuilder, rev_start: NodeId) -> Result<RevSets, crate::Error> {
     let rev_anchored_sets = calc_prefix_sets(b, rev_start)?;
     let rev_combined_init = rev_stripped(b, rev_start);
-    let mut rev_potential_sets = if let Some(s) = calc_rev_boundary_prefix(b, rev_start)? {
+    let rev_potential_sets = if let Some(s) = calc_rev_boundary_prefix(b, rev_start)? {
         s
     } else {
         calc_combined_prefix(b, rev_combined_init, 3, 16, 64)?
     };
-    if rev_potential_sets.is_empty() {
-        if let Ok(body) = b.strip_lb(node) {
-            if body != node {
-                if let Ok(body_rev) = b.reverse(body) {
-                    if let Ok(bare) = b.strip_lb(body_rev) {
-                        rev_potential_sets = calc_potential_start(b, bare, 16, 64, false)?;
-                    }
-                }
-            }
-        }
-    }
     Ok(RevSets {
         anchored: mk_set(b, rev_anchored_sets, Direction::Rev, NodeShape::Bounded),
         potential: mk_set(b, rev_potential_sets, Direction::Rev, NodeShape::Bounded),
@@ -859,8 +845,7 @@ fn try_build_fwd_range_prefix(
         }
         return Ok((None, false));
     }
-    let tset = crate::accel::TSet::from_bytes(anchor_bytes);
-    let exact_ranges: Vec<(u8, u8)> = Solver::pp_collect_ranges(&tset).into_iter().collect();
+    let exact_ranges = crate::accel::byte_ranges(anchor_bytes);
     if exact_ranges.is_empty() {
         return Ok((None, false));
     }
@@ -872,9 +857,7 @@ fn try_build_fwd_range_prefix(
         if !has_high {
             return Ok((None, false));
         }
-        let ascii_tset = crate::accel::TSet::from_bytes(&ascii_only);
-        let mut coarse: Vec<(u8, u8)> =
-            Solver::pp_collect_ranges(&ascii_tset).into_iter().collect();
+        let mut coarse = crate::accel::byte_ranges(&ascii_only);
         coarse.push((0x80, 0xFF));
         if coarse.len() > MAX_RANGE_SETS {
             return Ok((None, false));
@@ -999,7 +982,6 @@ pub enum PrefixKind {
 
 #[cfg_attr(feature = "serialize", allow(missing_docs))]
 impl PrefixKind {
-    #[cfg(feature = "diag")]
     pub(crate) fn is_fwd(&self) -> bool {
         matches!(
             self,
@@ -1019,7 +1001,6 @@ impl PrefixKind {
     }
 }
 
-#[allow(dead_code)]
 pub(crate) fn try_rev_prefix(
     b: &mut RegexBuilder,
     rev_node: NodeId,
@@ -1346,10 +1327,10 @@ fn conv_run_boundary_ambiguous(
 }
 
 #[cfg(feature = "convergence_prefix")]
-const CONV_FIXPOINT_STEPS: usize = 8;
+const CONV_VERIFY_STEPS_MAX: usize = 8;
 
 #[cfg(feature = "convergence_prefix")]
-const CONV_FIXPOINT_FRONTIER_MAX: usize = 1024;
+const CONV_VERIFY_FRONTIER_MAX: usize = 1024;
 
 #[cfg(feature = "convergence_prefix")]
 fn conv_context_resolved(b: &RegexBuilder, n: NodeId) -> bool {
@@ -1366,13 +1347,17 @@ fn conv_context_resolved(b: &RegexBuilder, n: NodeId) -> bool {
 }
 
 #[cfg(feature = "convergence_prefix")]
-fn conv_context_fixpoint(b: &mut RegexBuilder, node: NodeId) -> bool {
-    use resharp_algebra::nulls::Nullability;
+fn conv_verify_resolved(b: &RegexBuilder, n: NodeId) -> bool {
+    n.nullability(b).has(Nullability::CENTER) || conv_context_resolved(b, n)
+}
+
+#[cfg(feature = "convergence_prefix")]
+fn conv_verify_is_bounded(b: &mut RegexBuilder, node: NodeId) -> bool {
     let mut frontier = vec![node];
-    for _ in 0..CONV_FIXPOINT_STEPS {
+    for _ in 0..CONV_VERIFY_STEPS_MAX {
         let mut next: std::collections::HashSet<NodeId> = std::collections::HashSet::new();
         for n in frontier {
-            if conv_context_resolved(b, n) {
+            if conv_verify_resolved(b, n) {
                 continue;
             }
             let Ok(d) = b.der(n, Nullability::CENTER) else {
@@ -1386,7 +1371,7 @@ fn conv_context_fixpoint(b: &mut RegexBuilder, node: NodeId) -> bool {
         if next.is_empty() {
             return true;
         }
-        if next.len() > CONV_FIXPOINT_FRONTIER_MAX {
+        if next.len() > CONV_VERIFY_FRONTIER_MAX {
             return false;
         }
         frontier = next.into_iter().collect();
@@ -1467,13 +1452,15 @@ fn try_convergence_prefix(
     }
     let b_potential = calc_potential_start(b, b_node, 16, 64, false)?;
     let b_shape = classify_body_shape(b, b_node, &b_potential);
-    let bounded_context =
-        b_max == 0 && b_node.contains_lookaround(b) && conv_context_fixpoint(b, b_node);
+    let context_only = b_max == 0 && b_node.contains_lookaround(b);
     if !force
         && b_node != NodeId::EPS
-        && !bounded_context
+        && !context_only
         && !matches!(b_shape, NodeShape::TrailingStar)
     {
+        return Ok(None);
+    }
+    if !conv_verify_is_bounded(b, b_node) {
         return Ok(None);
     }
     let conv_cost = scan_cost(b, &run, Direction::Fwd, b_shape);
@@ -1582,6 +1569,163 @@ fn fwd_interior_quadratic(b: &mut RegexBuilder, node: NodeId) -> bool {
     false
 }
 
+const FWD_STATES_LIMIT: u64 = 1024;
+const FWD_STATES_MAX_LEN: usize = 128;
+
+fn all_bytes(b: &mut RegexBuilder, node: NodeId) -> TSetId {
+    let mut acc = TSetId::EMPTY;
+    let mut seen = FxHashSet::default();
+    let mut stack = vec![node];
+    while let Some(n) = stack.pop() {
+        if n == NodeId::EPS || !seen.insert(n) {
+            continue;
+        }
+        if n.is_pred(b) {
+            let set = n.pred_tset(b);
+            acc = b.solver().or_id(acc, set);
+        } else if n.is_star(b) {
+            stack.push(n.left(b));
+        } else if n.is_concat(b) || n.is_union(b) || n.is_inter(b) {
+            stack.extend([n.left(b), n.right(b)]);
+        } else {
+            return TSetId::FULL;
+        }
+    }
+    acc
+}
+
+fn spaced_subsets(slots: usize, spacing: usize) -> u64 {
+    let mut counts = vec![1u64];
+    for i in 1..=slots {
+        let taken = counts[i.saturating_sub(spacing)];
+        counts.push(counts[i - 1].saturating_add(taken));
+    }
+    counts[slots]
+}
+
+fn restart_states(b: &RegexBuilder, sets: &[TSetId]) -> u64 {
+    let solver = b.solver_ref();
+    let n = sets.len();
+    let restarts: Vec<(usize, usize)> = (1..n)
+        .filter_map(|shift| {
+            let overlap = (0..n - shift)
+                .take_while(|&i| solver.is_sat_id(sets[i], sets[i + shift]))
+                .count();
+            let can_diverge = (0..overlap).any(|i| !solver.contains_id(sets[i], sets[i + shift]));
+            can_diverge.then_some((shift, shift + overlap))
+        })
+        .collect();
+    (1..=n)
+        .map(|pos| {
+            let mut live = restarts
+                .iter()
+                .filter(|&&(shift, end)| shift < pos && pos <= end)
+                .map(|&(shift, _)| shift)
+                .peekable();
+            let spacing = live.peek().copied().unwrap_or(1);
+            spaced_subsets(live.count(), spacing)
+        })
+        .max()
+        .unwrap_or(1)
+}
+
+pub(crate) fn fwd_states_explode(b: &mut RegexBuilder, node: NodeId) -> bool {
+    let mut seen = FxHashSet::default();
+    let mut stack = vec![node];
+    while let Some(start) = stack.pop() {
+        if !seen.insert(start) {
+            continue;
+        }
+        let mut sets: Vec<TSetId> = Vec::new();
+        let mut prev = (NodeId::MISSING, TSetId::EMPTY);
+        let mut curr = start;
+        loop {
+            let is_concat = curr.is_concat(b);
+            let head = if is_concat { curr.left(b) } else { curr };
+            if head.is_star(b) {
+                stack.push(head.left(b));
+            } else if head.is_union(b) || head.is_inter(b) {
+                stack.extend([head.left(b), head.right(b)]);
+            }
+            let (min, max) = b.get_min_max_length(head);
+            if max == u32::MAX {
+                if is_concat {
+                    stack.push(curr.right(b));
+                }
+                break;
+            }
+            if min > 0 {
+                if prev.0 != head {
+                    prev = (head, all_bytes(b, head));
+                }
+                let room = FWD_STATES_MAX_LEN - sets.len();
+                sets.extend(std::iter::repeat(prev.1).take(room.min(min as usize)));
+            }
+            if !is_concat || sets.len() == FWD_STATES_MAX_LEN {
+                break;
+            }
+            curr = curr.right(b);
+        }
+        if restart_states(b, &sets) > FWD_STATES_LIMIT {
+            return true;
+        }
+    }
+    false
+}
+
+pub(crate) fn starts_with_neg_lookbehind(b: &RegexBuilder, node: NodeId) -> bool {
+    if node.is_union(b) {
+        return starts_with_neg_lookbehind(b, node.left(b))
+            || starts_with_neg_lookbehind(b, node.right(b));
+    }
+    if !node.is_concat(b) {
+        return false;
+    }
+    if node.left(b) != NodeId::BEGIN {
+        return starts_with_neg_lookbehind(b, node.left(b));
+    }
+    let rest = node.right(b);
+    let head = if rest.is_concat(b) {
+        rest.left(b)
+    } else {
+        rest
+    };
+    head.is_compl(b) && b.starts_with_ts(head.left(b))
+}
+
+pub(crate) fn strip_leading_ts(b: &mut RegexBuilder, node: NodeId) -> NodeId {
+    if node.is_union(b) {
+        let left = strip_leading_ts(b, node.left(b));
+        let right = strip_leading_ts(b, node.right(b));
+        return b.mk_union(left, right);
+    }
+    if node.is_concat(b) && node.left(b) == NodeId::TS {
+        return strip_leading_ts(b, node.right(b));
+    }
+    node
+}
+
+fn strip_nullable_heads(b: &mut RegexBuilder, node: NodeId) -> NodeId {
+    if node.is_union(b) {
+        let left = strip_nullable_heads(b, node.left(b));
+        let right = strip_nullable_heads(b, node.right(b));
+        return b.mk_union(left, right);
+    }
+    if node.is_concat(b) && b.nullability(node.left(b)).has(Nullability::CENTER) {
+        return strip_nullable_heads(b, node.right(b));
+    }
+    node
+}
+
+pub(crate) fn select_contains_prefix(
+    b: &mut RegexBuilder,
+    plain: NodeId,
+) -> Result<Option<crate::accel::FwdPrefixSearch>, Error> {
+    let pruned = b.prune_begin(plain);
+    let body = strip_nullable_heads(b, pruned);
+    build_fwd_prefix(b, body)
+}
+
 fn select_prefix_simd(
     b: &mut RegexBuilder,
     node: NodeId,
@@ -1625,7 +1769,7 @@ fn select_prefix_simd(
     let rev_opt = if fwd_certain {
         None
     } else {
-        Some(compute_rev(b, node, rev_start)?)
+        Some(compute_rev(b, rev_start)?)
     };
     let (rev_usable, rev_cost) = rev_summary(b, rev_start, rev_opt.as_ref());
     let fwd_wins = !fwd_quad
@@ -1677,7 +1821,7 @@ fn select_prefix_simd(
     }
     let rev = match rev_opt {
         Some(rev) => rev,
-        None => compute_rev(b, node, rev_start)?,
+        None => compute_rev(b, rev_start)?,
     };
     let (rev_usable, rev_cost) = rev_summary(b, rev_start, Some(&rev));
     let try_rev = |b: &mut RegexBuilder| -> Option<(PrefixKind, crate::accel::RevTeddySearch)> {

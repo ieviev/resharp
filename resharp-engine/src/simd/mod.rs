@@ -206,10 +206,8 @@ impl RevSearchBytes {
 
 #[cfg(target_arch = "x86_64")]
 #[cfg_attr(debug_assertions, derive(Debug))]
-#[cfg_attr(
-    feature = "serialize",
-    derive(serde::Serialize, serde::Deserialize, Clone)
-)]
+#[cfg_attr(feature = "serialize", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct FwdLiteralSearch {
     pub(crate) needle: Vec<u8>,
     pub(crate) chunks: Vec<u64>,
@@ -1094,10 +1092,8 @@ impl RevTeddySearch {
 
 #[cfg(target_arch = "x86_64")]
 #[cfg_attr(debug_assertions, derive(Debug))]
-#[cfg_attr(
-    feature = "serialize",
-    derive(serde::Serialize, serde::Deserialize, Clone)
-)]
+#[cfg_attr(feature = "serialize", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct FwdPrefixSearch {
     pub(crate) len: usize,
     pub(crate) num_simd: usize,
@@ -1110,10 +1106,8 @@ pub struct FwdPrefixSearch {
 
 #[repr(align(32))]
 #[cfg_attr(debug_assertions, derive(Debug))]
-#[cfg_attr(
-    feature = "serialize",
-    derive(serde::Serialize, serde::Deserialize, Clone)
-)]
+#[cfg_attr(feature = "serialize", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub(crate) struct TeddyMasks {
     pub(crate) lo: [[u8; 32]; 3],
     pub(crate) hi: [[u8; 32]; 3],
@@ -1423,10 +1417,8 @@ impl FwdPrefixSearch {
 
 #[cfg(target_arch = "x86_64")]
 #[cfg_attr(debug_assertions, derive(Debug))]
-#[cfg_attr(
-    feature = "serialize",
-    derive(serde::Serialize, serde::Deserialize, Clone)
-)]
+#[cfg_attr(feature = "serialize", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct FwdRangeSearch {
     pub(crate) len: usize,
     pub(crate) anchor_pos: usize,
@@ -1526,10 +1518,8 @@ impl FwdRangeSearch {
 
 #[cfg(target_arch = "aarch64")]
 #[cfg_attr(debug_assertions, derive(Debug))]
-#[cfg_attr(
-    feature = "serialize",
-    derive(serde::Serialize, serde::Deserialize, Clone)
-)]
+#[cfg_attr(feature = "serialize", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct FwdRangeSearch {
     pub(crate) len: usize,
     pub(crate) anchor_pos: usize,
